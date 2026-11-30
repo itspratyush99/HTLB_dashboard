@@ -103,6 +103,17 @@ describe("matching: name first, then mobile, then email", () => {
     expect(plan.notFound.map((r) => r.name)).toEqual(["New Person", "Nobody"]);
     expect(planInterviewList(file, found, { ...opts, includeSimilar: true }).toAssign.map((x) => x.candidate.id)).toContain("rahul");
   });
+  it("prefers the mobile when the name matches someone with another number", () => {
+    const f = csv("Name,Mobile\nMahesh Sharma,9000000111\n");
+    const people = [
+      p({ id: "m1", name: "Mahesh Sharma", name_norm: "mahesh sharma", primary_phone: "9555555555" }),
+      p({ id: "m2", name: "Mahesh K Sharma", name_norm: "mahesh k sharma", primary_phone: "9000000111" }),
+    ];
+    expect(planInterviewList(f, people, opts).toAssign.map((x) => [x.candidate.id, x.matchedBy])).toEqual([["m2", "mobile"]]);
+  });
+  it("does not read 'Updated IST' as a booking date", () => {
+    expect(csv("Name,Mobile,Updated IST\nRavi,9876543210,28 Nov 2026, 6:22 pm IST\n").columns.date).toBeUndefined();
+  });
   it("uses the mobile to pick between two people with the same name", () => {
     const f = csv("Name,Mobile\nAsha Rao,9222222222\n");
     expect(planInterviewList(f, found, opts).toAssign.map((x) => x.candidate.id)).toEqual(["asha2"]);
