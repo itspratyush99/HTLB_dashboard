@@ -12,6 +12,7 @@ import {
   History,
   LayoutDashboard,
   LogOut,
+  Mail,
   Menu,
   Settings,
   ShieldCheck,
@@ -34,12 +35,13 @@ import {
 } from "@/components/ui/dropdown-menu";
 
 /** Main navigation, in the order from the brief. */
-const NAV: { href: string; label: string; icon: typeof Users; fullOnly?: boolean }[] = [
+const NAV: { href: string; label: string; icon: typeof Users; fullOnly?: boolean; mailOnly?: boolean }[] = [
   { href: "/all", label: "All", icon: UsersRound },
   { href: "/zbm", label: "ZBM", icon: Users },
   { href: "/hos", label: "HOS", icon: UserRound },
   { href: "/dashboard", label: "Dashboard", icon: LayoutDashboard },
   { href: "/analytics", label: "Analytics", icon: BarChart3 },
+  { href: "/mail", label: "Mail", icon: Mail, mailOnly: true },
   { href: "/uploads", label: "Upload History", icon: History, fullOnly: true },
   { href: "/activity", label: "Activity Log", icon: Activity },
   { href: "/settings", label: "Settings", icon: Settings, fullOnly: true },
@@ -51,8 +53,8 @@ const isActive = (pathname: string, href: string) => pathname === href || pathna
 
 export function AppNav({ user, viewer }: Props) {
   const pathname = usePathname();
-  // Interviewer logins only see their own candidates: no uploads or settings.
-  const items = NAV.filter((n) => !(n.fullOnly && viewer?.interviewerOnly));
+  // Interviewer logins only see their own candidates: no uploads or settings. Mail: only people allowed to send.
+  const items = NAV.filter((n) => !(n.fullOnly && viewer?.interviewerOnly) && !(n.mailOnly && !viewer?.canSendEmail));
   const [menuOpen, setMenuOpen] = useState(false);
   const [loggingOut, setLoggingOut] = useState(false);
   useEffect(() => setMenuOpen(false), [pathname]); // close the phone menu after navigating

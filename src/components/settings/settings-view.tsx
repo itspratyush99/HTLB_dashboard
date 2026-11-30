@@ -2,7 +2,7 @@
 
 import { useMemo, useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
-import { ArrowDown, ArrowUp, Check, KeyRound, Loader2, Plus, ShieldCheck, Trash2, UserPlus, Wand2 } from "lucide-react";
+import { ArrowDown, ArrowUp, Check, KeyRound, Loader2, Mail, Plus, ShieldCheck, Trash2, UserPlus, Wand2 } from "lucide-react";
 import { toast } from "sonner";
 import { createClient } from "@/lib/supabase/client";
 import { formatDate } from "@/lib/dates";
@@ -24,10 +24,11 @@ export interface SettingsData {
   interviewers: { id: number; name: string; color: string; is_active: boolean; candidates: number }[];
   keywords: { id: number; role: "ZBM" | "HOS"; keyword: string; whole_word: boolean }[];
   thresholds: { maxDays: number; minConversion: number };
-  team: { id: string; email: string; full_name: string; is_admin: boolean; is_active: boolean; created_at: string; access: "full" | "interviewer"; interviewer_id: number | null }[];
+  team: { id: string; email: string; full_name: string; is_admin: boolean; is_active: boolean; created_at: string; access: "full" | "interviewer"; interviewer_id: number | null; can_send_email: boolean | null }[];
   canCreateUsers: boolean;
   tags: { id: number; name: string; color: string; position: number; candidates: number }[];
   testStageId: number | null;
+  mailStageId: number | null; // candidates in this stage appear on the Mail page
 }
 
 /** Colours offered for stages and interviewers (any other colour can be picked too). */
@@ -220,6 +221,28 @@ function Stages({ data }: { data: SettingsData }) {
         <ColorPicker value={newColor} onChange={setNewColor} />
         <Button type="submit" size="sm" disabled={pending} className="sm:ml-auto"><Plus /> Add stage</Button>
       </form>
+
+      <div className="mt-5 rounded-2xl border border-black/[0.06] bg-white/60 p-3">
+        <label className="flex flex-wrap items-center gap-3 text-sm">
+          <Mail className="size-4 text-muted-foreground" />
+          Candidates in
+          <select
+            className="h-9 min-w-48 rounded-lg border border-black/10 bg-white/80 px-2 text-sm"
+            value={data.mailStageId ?? ""}
+            disabled={pending}
+            onChange={(e) =>
+              save(
+                () => supabase.from("app_settings").upsert([{ key: "mail_stage_id", value: Number(e.target.value) }]),
+                "Saved. The Mail page now lists this stage.",
+              )
+            }
+          >
+            {!data.mailStageId && <option value="">Choose…</option>}
+            {stages.map((s) => <option key={s.id} value={s.id}>{s.name}</option>)}
+          </select>
+          appear on the Mail page, ready for their welcome email and Letter of Intent.
+        </label>
+      </div>
     </Panel>
   );
 }
@@ -566,6 +589,7 @@ function Team({ data }: { data: SettingsData }) {
               <th className="pb-2 font-medium">Name</th>
               <th className="pb-2 font-medium">Email</th>
               <th className="pb-2 font-medium">Access</th>
+              {data.team.some((p) => p.can_send_email !== null) && <th className="pb-2 font-medium" title="Can open the Mail page and send welcome emails">Mail</th>}
               <th className="pb-2 font-medium">Added</th>
               {admin && <th className="pb-2" />}
             </tr>
@@ -615,6 +639,30 @@ function Team({ data }: { data: SettingsData }) {
                     )}
                     {self && <span className="ml-1.5 text-xs text-muted-foreground">(you)</span>}
                   </td>
+                  {p.can_send_email !== null && (
+                    <td className="py-2 pr-2">
+                      {p.is_admin ? (
+                        <span className="text-xs text-muted-foreground" title="Admins can always send">Always</span>
+                      ) : admin && p.is_active ? (
+                        <label className="flex cursor-pointer items-center gap-1.5 text-xs">
+                          <Checkbox
+                            checked={p.can_send_email}
+                            disabled={pending}
+                            aria-label={`${p.full_name} can send email`}
+                            onCheckedChange={(v) =>
+                              save(
+                                () => supabase.from("profiles").update({ can_send_email: v === true }).eq("id", p.id),
+                                v ? `${p.full_name} can now send emails` : `${p.full_name} can no longer send emails`,
+                              )
+                            }
+                          />
+                          Can send
+                        </label>
+                      ) : (
+                        <span className="text-xs text-muted-foreground">{p.can_send_email ? "Can send" : "No"}</span>
+                      )}
+                    </td>
+                  )}
                   <td className="whitespace-nowrap py-2 pr-2 text-muted-foreground">{formatDate(p.created_at)}</td>
                   {admin && (
                     <td className="py-2 text-right">

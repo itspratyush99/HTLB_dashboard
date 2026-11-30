@@ -2,7 +2,7 @@
 
 export interface HistoryEvent {
   at: string;
-  kind: "added" | "stage_change" | "interviewer_change" | "export" | "tag_change" | "reschedule" | "candidate_added";
+  kind: "added" | "stage_change" | "interviewer_change" | "export" | "tag_change" | "reschedule" | "candidate_added" | "email_sent";
   user_name: string | null;
   details: Record<string, unknown> | null;
   bulk_action_id: string | null;
@@ -21,6 +21,11 @@ export function describeEvent(e: HistoryEvent): { title: string; note?: string }
       };
     case "candidate_added":
       return { title: `Added by hand in ${s(d.stage) ?? "Shortlisted"}` };
+    case "email_sent":
+      return {
+        title: d.mode === "resend" ? "Welcome email sent again" : "Welcome email sent",
+        note: [s(d.to) ? `To ${d.to}` : null, d.loi_attached === true ? "with the Letter of Intent" : null].filter(Boolean).join(" · ") || undefined,
+      };
     case "tag_change":
       return {
         title: `Tag ${s(d.from_tag) ?? "No tag"} → ${s(d.to_tag) ?? "No tag"}`,

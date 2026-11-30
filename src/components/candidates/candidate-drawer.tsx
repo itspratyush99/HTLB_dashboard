@@ -1,7 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useMemo, useState } from "react";
-import { ArrowRightLeft, CalendarClock, Download, ExternalLink, Loader2, Tag as TagIcon, Trash2, Upload, UserRound, Users } from "lucide-react";
+import { ArrowRightLeft, CalendarClock, Download, ExternalLink, Loader2, Mail, Tag as TagIcon, Trash2, Upload, UserRound, Users } from "lucide-react";
 import { toast } from "sonner";
 import { RESCHEDULED_COLOR, sourceLabel } from "@/lib/candidates/rescheduled";
 import { formatInterviewTime } from "@/lib/interview-list/parse";
@@ -209,7 +209,7 @@ export function CandidateDrawer({
                   <ol className="relative space-y-4 border-l pl-5">
                     {history.map((e, i) => {
                       const { title, note } = describeEvent(e);
-                      const Icon = e.kind === "added" ? Upload : e.kind === "export" ? Download : e.kind === "interviewer_change" ? UserRound : e.kind === "tag_change" ? TagIcon : e.kind === "reschedule" ? CalendarClock : ArrowRightLeft;
+                      const Icon = e.kind === "added" ? Upload : e.kind === "export" ? Download : e.kind === "interviewer_change" ? UserRound : e.kind === "tag_change" ? TagIcon : e.kind === "reschedule" ? CalendarClock : e.kind === "email_sent" ? Mail : ArrowRightLeft;
                       return (
                         <li key={i} className="relative">
                           <span

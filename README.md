@@ -44,7 +44,7 @@ The internal recruitment panel of **HTLB Systems** for hiring **Zonal Business M
    - **Region:** **South Asia (Mumbai)**.
 3. Click **Create new project** and wait 1–2 minutes.
 
-### 1.2 Create the database (14 SQL files, in order)
+### 1.2 Create the database (15 SQL files, in order)
 The files are in `supabase/migrations/`. For **each file, in this order**:
 1. Open **SQL Editor → New query**.
 2. Open the file in Notepad or TextEdit, select all, copy, and paste it into the editor.
@@ -66,10 +66,24 @@ The files are in `supabase/migrations/`. For **each file, in this order**:
 | 12 | `0012_interviewer_list_name_match.sql` | Interviewer list: match by name, mobile or email |
 | 13 | `0013_all_tab.sql` | The **All** tab (ZBM + HOS together) |
 | 14 | `0014_add_candidate_manually.sql` | **Add candidate** by hand |
+| 15 | `0015_mail.sql` | **Mail** page: the Selected stage, "can send email" permission, drafts and the email log |
 
-> Supabase may warn about **"destructive operations"** on files 2, 4, 6, 7, 8, 9, 10, 11, 12, 13 and 14. That's expected: they replace a helper column or function with a newer version. **Run query** is safe, and no candidate data is removed.
+> Supabase may warn about **"destructive operations"** on files 2, 4, 6, 7, 8, 9, 10, 11, 12, 13, 14 and 15. That's expected: they replace a helper column or function with a newer version. **Run query** is safe, and no candidate data is removed.
 >
 > Run each file **once**. Running one twice can give "already exists" errors, which are harmless.
+
+> **New Supabase projects only:** projects created recently don't open tables to logged-in users by default, so after logging in you'd see "Your access is switched off" (the server log says *permission denied for table profiles*). After the 15 files, run this once:
+> ```sql
+> grant usage on schema public to authenticated;
+> grant select, insert, update, delete on all tables in schema public to authenticated;
+> grant usage, select on all sequences in schema public to authenticated;
+> alter default privileges in schema public grant select, insert, update, delete on tables to authenticated;
+> alter default privileges in schema public grant usage, select on sequences to authenticated;
+> revoke delete on public.candidates, public.uploads, public.activity_log from authenticated;
+> revoke update on public.activity_log from authenticated;
+> revoke update, delete on public.candidate_emails from authenticated;
+> ```
+> Row Level Security still decides what each person can see and do.
 
 ### 1.3 Make it invite-only
 Go to **Authentication → Sign In / Providers**, turn **OFF** "Allow new users to sign up", and click **Save**.
@@ -127,6 +141,11 @@ Whenever you receive a new version:
 2. In GitHub, click **Add file → Upload files**. Drag in everything inside the new folder (same exclusions as above), then click **Commit changes**.
 3. Vercel redeploys automatically within about 2 minutes. Watch **Deployments** until it says **Ready**.
 
+### Adding the Mail page (if you already run 0014)
+1. Run **`0015_mail.sql`** in the SQL Editor (click **Run query** if the warning appears). It adds the **Selected** stage just before LOI Sent; no candidates change.
+2. Set up sending once: see [Mail setup](#mail-setup) below.
+3. Merge the change on GitHub.
+
 ### Adding candidates by hand (if you already run 0013)
 1. Run **`0014_add_candidate_manually.sql`** in the SQL Editor. No data changes.
 2. Merge the change on GitHub.
@@ -183,8 +202,59 @@ If you only change an environment variable, redeploy from **Vercel → Deploymen
 | `NEXT_PUBLIC_SUPABASE_URL` | Yes | Project URL, e.g. `https://abcd.supabase.co` | Connecting to the database |
 | `NEXT_PUBLIC_SUPABASE_ANON_KEY` | Yes | anon / publishable key | Login. Data still needs a logged-in team member. |
 | `SUPABASE_SERVICE_ROLE_KEY` | Recommended | service_role / secret key | **Settings → Team users**: adding people and resetting passwords. Used only on the server, and only for admins. |
+| `MAIL_APPS_SCRIPT_URL` | For Mail | Apps Script web app URL (ends in `/exec`) | Sending welcome emails. See [Mail setup](#mail-setup). |
+| `MAIL_APPS_SCRIPT_SECRET` | For Mail | Long random text, also saved in the script | **Secret.** Proves to the script that the request comes from this panel. |
+| `EMAIL_ASSET_BASE_URL` | Recommended | `https://htlbsystems.com/email/` | Where email apps load the 5 email pictures (hosted on the company website). Defaults to this dashboard's own `/email/` folder on Vercel. |
+| `MAIL_FROM_NAME` | Optional | `HTLB Systems` | Sender name shown in the inbox. |
+| `MAIL_FROM_ADDRESS` | Optional | e.g. `recruitments@htlbsystems.com` | Send as this address. Must be the script's own account or one of its Gmail "Send mail as" addresses. Empty = the script's account. |
+| `MAIL_REPLY_TO` | Optional | `recruitments@htlbsystems.com` | Where replies go. |
+| `PUBLIC_APP_URL` | Optional | e.g. `https://panel.htlbsystems.com` | The dashboard's public address, used in the name-picture links in emails. Only needed on a custom domain; on Vercel it's detected automatically. |
+| `MAIL_TEST_ADDRESSES` | Optional | e.g. `recruitments@htlbsystems.com,hr@example.com` | Extra choices for **Send test to**. The sender's own login email is always offered; tests can't go anywhere else. |
 
 For running on your own computer, copy `.env.example` to `.env.local` and fill it in. `.env.local` is never uploaded.
+
+### Mail setup
+
+The **Mail** page sends each selected candidate a branded welcome email with their **Letter of Intent** (PDF) attached. Emails are sent for free by a small Google Apps Script running in the Google account they should come from (e.g. `recruitments@htlbsystems.com`).
+
+1. **Make a long random secret** (on your computer): `node -e "console.log(require('crypto').randomBytes(32).toString('hex'))"`. Keep it private.
+2. **Create the script:** signed in as the sending Google account, open **script.google.com → New project**, name it `HTLB Mailer`, replace the code with **`apps-script/Mailer.gs`** from this repo, and save.
+3. **Store the secret:** **Project Settings (⚙) → Script properties → Add**: name `SHARED_SECRET`, value = the secret from step 1.
+4. **Allow Gmail:** in the editor choose the function **`authorize`** and click **Run**, then accept the permissions.
+5. **Deploy:** **Deploy → New deployment → ⚙ → Web app**. *Execute as:* **Me**. *Who has access:* **Anyone**. Click **Deploy** and copy the **Web app URL** (ends in `/exec`).
+6. **In Vercel** (and `.env.local` for testing on your computer) add `MAIL_APPS_SCRIPT_URL` = that URL and `MAIL_APPS_SCRIPT_SECRET` = the secret, then redeploy.
+7. **Check:** open **Mail → Check mail service**. It shows which account sends and how many emails are left today.
+
+**Who can send:** admins always. An admin can allow anyone else in **Settings → Team users → Mail → Can send**. Senders never need the recruitment Gmail's password: the emails go out from the account that runs the script, and the log records which dashboard user sent each one.
+
+**Daily routine:**
+1. In All / ZBM / HOS, tick the selected candidates and **Move to stage… → Selected**.
+2. Open **Mail**, click a candidate, and fill in the joining details (department, joining date, reporting time, manager, employee ID, location). Name, email and city are already filled in from the tracker and can be changed. Check the **Letter of Intent** figures (CTC, bonus, incentives…).
+3. Look at the **Email** and **Letter of Intent** previews, then **Send test to**. Pick your own login email or one of the `MAIL_TEST_ADDRESSES`. It arrives with `[TEST]` in the subject and doesn't count as sent.
+4. **Send to candidate.** It can only be sent once; after that the button becomes **Resend**. Then move them on (e.g. to LOI Sent) with the button that appears.
+5. Several at once: tick up to 10 candidates on the Mail page whose details show **Ready**, then **Send to selected**. They are sent one after another, each with their own details.
+
+Every send (and every failure, with the reason) is kept in the candidate's email log on their Mail page. Real sends also appear in their history and in the Activity Log ("Emails sent").
+
+**Limits:** a normal Gmail account can send to about 100 people a day, a Google Workspace account about 1,500.
+
+**Dark mode:** the candidate's name under the banner is a picture, because mail apps recolour text in dark mode (Gmail on iPhone turned the white name black) but never recolour pictures.
+- The dashboard draws each name picture when the email is opened, at `/mail-name/<signed code>.png`. Nothing is stored anywhere.
+- The link is signed with `MAIL_APPS_SCRIPT_SECRET`, so it can't be used to make pictures of other text. Don't change that secret afterwards, or names in already-sent emails stop loading.
+- On Vercel the dashboard's public address is detected automatically.
+
+**Testing on a laptop:** mail apps can't reach `localhost`, so give the local dashboard a temporary public address with a free Cloudflare tunnel:
+1. With `npm run dev` running, open a second terminal and run `npx cloudflared@0.9.0 tunnel --url http://localhost:3000`.
+2. Copy the `https://….trycloudflare.com` address it prints into `.env.local` as `PUBLIC_APP_URL=`. The dev server picks it up by itself.
+3. Send your tests. Press **Ctrl+C** in that terminal to close the tunnel. The address changes every time, so update `PUBLIC_APP_URL` each time you start it.
+
+Without a tunnel, sending stops with a message saying so (previews still work).
+
+**Changing things:**
+- **Email design:** `src/lib/mail/templates/welcome-email.html`. Keep the Gmail fixes in it.
+- **Letter wording:** `src/lib/mail/loi.ts`, in `LOI_CONTENT`.
+- **Default figures per role:** `LOI_DEFAULTS` in the same file. The **HOS** letter is a first draft based on the ZBM sample, so check it before sending HOS letters.
+- **Company phone, links and role titles:** `src/lib/mail/config.ts`.
 
 ---
 
@@ -475,7 +545,12 @@ No data is lost. Free projects get no automatic backups, so consider Supabase Pr
 **Brand:** colours and names are in `src/lib/brand.ts` and `src/app/globals.css`. The logos are in `public/brand/`, and the app icons in `src/app/icon.png`, `apple-icon.png` and `favicon.ico`.
 
 ```
-supabase/migrations/        SQL files 0001–0014: run in order (one new file per release)
+supabase/migrations/        SQL files 0001–0015: run in order (one new file per release)
+apps-script/Mailer.gs       the Google Apps Script that sends the Mail page's emails
+src/app/(app)/mail/         Mail page, one candidate's compose page, and the server-only send actions
+src/components/mail/        Mail list, compose form + previews, mail-service check
+src/lib/mail/               welcome-email template + filling-in, Letter of Intent (data, wording, PDF), Apps Script client
+public/email/               the 5 pictures the email loads (must stay public)
 src/app/login/              sign-in page
 src/app/(app)/              logged-in pages: zbm, hos, dashboard, analytics, uploads, activity, settings
 src/app/(app)/settings/     settings page + server-only team-user actions
