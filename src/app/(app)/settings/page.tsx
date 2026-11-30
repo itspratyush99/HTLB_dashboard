@@ -14,7 +14,12 @@ export default async function SettingsPage() {
     supabase.from("interviewers").select("id, name, color, is_active").order("name"),
     supabase.from("role_keywords").select("id, role, keyword, whole_word").order("role").order("keyword"),
     supabase.from("app_settings").select("key, value"),
-    supabase.from("profiles").select("id, email, full_name, is_admin, is_active, created_at, access, interviewer_id").order("created_at"),
+    // can_send_email arrives with 0016_mail.sql; before that, load the team without it.
+    supabase
+      .from("profiles")
+      .select("id, email, full_name, is_admin, is_active, created_at, access, interviewer_id, can_send_email")
+      .order("created_at")
+      .then((r) => (r.error ? supabase.from("profiles").select("id, email, full_name, is_admin, is_active, created_at, access, interviewer_id").order("created_at") : r)),
     supabase.rpc("dashboard_stats"),
     supabase.from("shortlist_tags").select("id, name, color, position").order("position"),
   ]);
@@ -43,10 +48,16 @@ export default async function SettingsPage() {
     interviewers: (interviewers.data ?? []).map((i) => ({ ...i, candidates: perInterviewer[i.id] ?? 0 })),
     keywords: keywords.data ?? [],
     thresholds: { maxDays: setting("lag_max_days_in_stage", 3), minConversion: setting("lag_min_conversion_pct", 30) },
-    team: (team.data ?? []).map((p) => ({ ...p, access: p.access ?? "full", interviewer_id: p.interviewer_id ?? null })),
+    team: ((team.data ?? []) as (Omit<SettingsData["team"][number], "can_send_email"> & { can_send_email?: boolean | null })[]).map((p) => ({
+      ...p,
+      access: p.access ?? "full",
+      interviewer_id: p.interviewer_id ?? null,
+      can_send_email: p.can_send_email ?? null, // null = 0016_mail.sql not run yet
+    })),
     canCreateUsers: Boolean(process.env.SUPABASE_SERVICE_ROLE_KEY),
     tags: (tags.data ?? []).map((t) => ({ ...t, candidates: perTag[t.id] ?? 0 })),
     testStageId: Number(settings.data?.find((s) => s.key === "test_cleared_stage_id")?.value) || null,
+    mailStageId: Number(settings.data?.find((s) => s.key === "mail_stage_id")?.value) || null,
   };
 
   return (

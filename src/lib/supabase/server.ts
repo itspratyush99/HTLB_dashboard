@@ -35,6 +35,7 @@ export interface CurrentProfile {
   access: "full" | "interviewer";
   interviewer_id: number | null;
   interviewer_name: string | null;
+  can_send_email: boolean; // switched on by an admin (admins can always send)
 }
 
 /**
@@ -48,25 +49,28 @@ export const getCurrentProfile = cache(async (): Promise<CurrentProfile | null> 
   const { data: auth } = await supabase.auth.getClaims();
   const userId = auth?.claims?.sub;
   if (!userId) return null;
-  // Profile + interviewer name in one query.
-  const first = await supabase
-    .from("profiles")
-    .select("id, email, full_name, is_admin, is_active, access, interviewer_id, interviewer:interviewers(name)")
-    .eq("id", userId)
-    .maybeSingle();
-  let data = first.data as (Record<string, unknown> & { is_active?: boolean; access?: string; interviewer_id?: number | null; interviewer?: { name: string } | null }) | null;
-  if (first.error) {
-    // Before 0007_access_levels_and_delete.sql is run, the access columns don't exist yet.
-    ({ data } = await supabase.from("profiles").select("id, email, full_name, is_admin, is_active").eq("id", userId).maybeSingle());
+  // Profile + interviewer name in one query. Older databases lack newer columns, so fall back step by step:
+  // can_send_email arrives with 0016_mail.sql, access/interviewer_id with 0007_access_levels_and_delete.sql.
+  type Row = Record<string, unknown> & { is_active?: boolean; is_admin?: boolean; access?: string; interviewer_id?: number | null; interviewer?: { name: string } | null; can_send_email?: boolean };
+  const base = "id, email, full_name, is_admin, is_active";
+  const access = "access, interviewer_id, interviewer:interviewers(name)";
+  let data: Row | null = null;
+  for (const columns of [`${base}, ${access}, can_send_email`, `${base}, ${access}`, base]) {
+    const res = await supabase.from("profiles").select(columns).eq("id", userId).maybeSingle();
+    if (!res.error) {
+      data = res.data as Row | null;
+      break;
+    }
   }
   if (!data || !data.is_active) return null;
-  const access = (data.access ?? "full") as CurrentProfile["access"];
+  const level = (data.access ?? "full") as CurrentProfile["access"];
   const { interviewer, ...rest } = data;
   return {
     ...rest,
-    access,
+    access: level,
     interviewer_id: data.interviewer_id ?? null,
-    interviewer_name: access === "interviewer" ? (interviewer?.name ?? null) : null,
+    interviewer_name: level === "interviewer" ? (interviewer?.name ?? null) : null,
+    can_send_email: !!data.is_admin || !!data.can_send_email,
   } as CurrentProfile;
 });
 
@@ -82,7 +86,16 @@ export function toViewer(p: CurrentProfile | null): Viewer {
     interviewerOnly,
     interviewerId: interviewerOnly ? p!.interviewer_id : null,
     interviewerName: interviewerOnly ? p!.interviewer_name : null,
+    canSendEmail: !!p?.can_send_email,
   };
+}
+
+/** For the Mail pages: only people allowed to send email (admins, or switched on by an admin). */
+export async function requireMailSender(): Promise<CurrentProfile> {
+  const { redirect } = await import("next/navigation");
+  const profile = await getCurrentProfile();
+  if (!profile?.can_send_email) return redirect("/dashboard");
+  return profile;
 }
 
 /** For pages interviewers may not open (uploads, settings): send them to the Dashboard. */
