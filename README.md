@@ -44,7 +44,7 @@ The internal recruitment panel of **HTLB Systems** for hiring **Zonal Business M
    - **Region:** **South Asia (Mumbai)**.
 3. Click **Create new project** and wait 1–2 minutes.
 
-### 1.2 Create the database (15 SQL files, in order)
+### 1.2 Create the database (16 SQL files, in order)
 The files are in `supabase/migrations/`. For **each file, in this order**:
 1. Open **SQL Editor → New query**.
 2. Open the file in Notepad or TextEdit, select all, copy, and paste it into the editor.
@@ -66,13 +66,14 @@ The files are in `supabase/migrations/`. For **each file, in this order**:
 | 12 | `0012_interviewer_list_name_match.sql` | Interviewer list: match by name, mobile or email |
 | 13 | `0013_all_tab.sql` | The **All** tab (ZBM + HOS together) |
 | 14 | `0014_add_candidate_manually.sql` | **Add candidate** by hand |
-| 15 | `0015_mail.sql` | **Mail** page: the Selected stage, "can send email" permission, drafts and the email log |
+| 15 | `0015_stage_list_upload.sql` | **Upload stage list** (e.g. LOI Received) |
+| 16 | `0016_mail.sql` | **Mail** page: the Selected stage, "can send email" permission, drafts and the email log |
 
-> Supabase may warn about **"destructive operations"** on files 2, 4, 6, 7, 8, 9, 10, 11, 12, 13, 14 and 15. That's expected: they replace a helper column or function with a newer version. **Run query** is safe, and no candidate data is removed.
+> Supabase may warn about **"destructive operations"** on files 2, 4, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15 and 16. That's expected: they replace a helper column or function with a newer version. **Run query** is safe, and no candidate data is removed.
 >
 > Run each file **once**. Running one twice can give "already exists" errors, which are harmless.
 
-> **New Supabase projects only:** projects created recently don't open tables to logged-in users by default, so after logging in you'd see "Your access is switched off" (the server log says *permission denied for table profiles*). After the 15 files, run this once:
+> **New Supabase projects only:** projects created recently don't open tables to logged-in users by default, so after logging in you'd see "Your access is switched off" (the server log says *permission denied for table profiles*). After the 16 files, run this once:
 > ```sql
 > grant usage on schema public to authenticated;
 > grant select, insert, update, delete on all tables in schema public to authenticated;
@@ -141,10 +142,21 @@ Whenever you receive a new version:
 2. In GitHub, click **Add file → Upload files**. Drag in everything inside the new folder (same exclusions as above), then click **Commit changes**.
 3. Vercel redeploys automatically within about 2 minutes. Watch **Deployments** until it says **Ready**.
 
-### Adding the Mail page (if you already run 0014)
-1. Run **`0015_mail.sql`** in the SQL Editor (click **Run query** if the warning appears). It adds the **Selected** stage just before LOI Sent; no candidates change.
+### Adding the Mail page (if you already run 0015)
+1. Run **`0016_mail.sql`** in the SQL Editor (click **Run query** if the warning appears). It adds the **Selected** stage just before LOI Sent; no candidates change.
 2. Set up sending once: see [Mail setup](#mail-setup) below.
 3. Merge the change on GitHub.
+
+### Adding the stage-list upload (if you already run 0014)
+1. Run **`0015_stage_list_upload.sql`** in the SQL Editor. No data changes.
+2. If you don't have an **LOI Received** stage yet, add it in **Settings → Hiring stages** (after LOI Sent).
+3. Merge the change on GitHub.
+
+**Upload History → Upload stage list (LOI…)**: drop a CSV / Excel of people who reached a stage (e.g. everyone whose LOI was received) and choose the stage. **LOI Received** is picked automatically when it exists (or the stage named in the file name).
+- Found by **name**, then mobile, then email — any one column is enough (same matching as the interviewer list). If the name matches someone whose mobile differs and the file's mobile belongs to another person, the mobile wins.
+- **Look in:** ZBM + HOS, or one role. A file named like `HTLB-ZBM-…` only looks at ZBM (change it in the preview).
+- Earlier stages → moved. Already there → left. **Later stage** (e.g. Webinar Invitation) → left unless you tick *Move these back too*. Similar name / more than one match / not in tracker → listed, not changed.
+- Saved in Upload History (*Stage list*) and the Activity Log. Uploading the same file again moves nobody twice.
 
 ### Adding candidates by hand (if you already run 0013)
 1. Run **`0014_add_candidate_manually.sql`** in the SQL Editor. No data changes.
@@ -545,9 +557,10 @@ No data is lost. Free projects get no automatic backups, so consider Supabase Pr
 **Brand:** colours and names are in `src/lib/brand.ts` and `src/app/globals.css`. The logos are in `public/brand/`, and the app icons in `src/app/icon.png`, `apple-icon.png` and `favicon.ico`.
 
 ```
-supabase/migrations/        SQL files 0001–0015: run in order (one new file per release)
+supabase/migrations/        SQL files 0001–0016: run in order (one new file per release)
 apps-script/Mailer.gs       the Google Apps Script that sends the Mail page's emails
 src/app/(app)/mail/         Mail page, one candidate's compose page, and the server-only send actions
+src/app/mail-name/          public, signed name pictures for the welcome email
 src/components/mail/        Mail list, compose form + previews, mail-service check
 src/lib/mail/               welcome-email template + filling-in, Letter of Intent (data, wording, PDF), Apps Script client
 public/email/               the 5 pictures the email loads (must stay public)

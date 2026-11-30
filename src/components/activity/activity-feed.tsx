@@ -200,6 +200,14 @@ function Entry({ g, onOpenCandidate }: { g: Group; onOpenCandidate: (id: string)
     ) : (
       <>{who} marked the 1:1 of {singleName} as <b>Rescheduled</b></>
     );
+  } else if (g.action === "upload" && d.kind === "stage_list") {
+    text = (
+      <>
+        {who} uploaded the stage list{" "}
+        {g.upload_id ? <Link className="font-medium text-primary hover:underline" href={`/uploads/${g.upload_id}`}>{str(d.file_name)}</Link> : str(d.file_name)}:{" "}
+        <b>{str(d.moved)} moved</b> to <b>{str(d.stage)}</b>, {str(d.already)} already there{Number(d.not_changed) > 0 ? <>, {str(d.not_changed)} not changed</> : null}
+      </>
+    );
   } else if (g.action === "upload" && d.kind === "interviewer_list") {
     text = (
       <>

@@ -53,7 +53,8 @@ export function parseInterviewFile(sheet: SheetData): ListFile {
   let when = find(h, [/^booking at$/, /^booked? (at|for)$/, /start (date )?time/, /^start$/, /scheduled (at|for|time|on)/, /(event|meeting|interview|appointment|session|slot) (start|time|date)/, /date ?time/, /^slot$/]);
   // "Session Date" + "Session Time": a date-only column is combined with the time column.
   if (when && /date$/.test(norm(when)) && !/date ?time/.test(norm(when)) && find(h, [/time$/], [when])) when = undefined;
-  const date = when ? undefined : find(h, [/^(booking |meeting |interview |event |appointment |session )?date$/, /date/], [mobile ?? "", name ?? "", email ?? ""]);
+  // Whole word "date" only: "Updated IST" / "Last updated" are not booking dates.
+  const date = when ? undefined : find(h, [/^(booking |meeting |interview |event |appointment |session )?date$/, /\bdate\b/], [mobile ?? "", name ?? "", email ?? ""]);
   const time = when ? undefined : find(h, [/^(booking |meeting |interview |event |session |appointment |slot |start )?time$/, /time$/, /start/], [mobile ?? "", name ?? "", date ?? ""]);
   const columns = { mobile, name, email, when, date, time };
   if (!mobile && !name && !email) return { rows: [], errors: [], duplicatesInFile: 0, missingColumns: ["Name / Mobile / Email"], columns };
@@ -240,6 +241,16 @@ export function matchRow(row: ListRow, found: FoundPerson[]): { pairs: Pair[]; a
   for (const [list, by] of tries) {
     if (!list.length) continue;
     const r = perRole(list, by);
+    // Name matched, but the file's mobile belongs to someone else in that role → trust the mobile.
+    if (by === "name" && row.phone) {
+      for (let i = 0; i < r.pairs.length; i++) {
+        const c = r.pairs[i].candidate;
+        if (c.primary_phone && c.primary_phone !== row.phone) {
+          const byPhone = found.filter((x) => x.role === c.role && x.primary_phone === row.phone);
+          if (byPhone.length === 1) r.pairs[i] = { row, candidate: byPhone[0], matchedBy: "mobile" };
+        }
+      }
+    }
     if (r.pairs.length || r.ambiguous) return { pairs: r.pairs, ambiguous: r.pairs.length ? null : r.ambiguous, similar: false };
   }
   const key = nameKey(row.nameNorm);
