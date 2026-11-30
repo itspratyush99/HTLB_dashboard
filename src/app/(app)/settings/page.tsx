@@ -14,7 +14,7 @@ export default async function SettingsPage() {
     supabase.from("interviewers").select("id, name, color, is_active").order("name"),
     supabase.from("role_keywords").select("id, role, keyword, whole_word").order("role").order("keyword"),
     supabase.from("app_settings").select("key, value"),
-    // can_send_email arrives with 0015_mail.sql; before that, load the team without it.
+    // can_send_email arrives with 0016_mail.sql; before that, load the team without it.
     supabase
       .from("profiles")
       .select("id, email, full_name, is_admin, is_active, created_at, access, interviewer_id, can_send_email")
@@ -52,7 +52,7 @@ export default async function SettingsPage() {
       ...p,
       access: p.access ?? "full",
       interviewer_id: p.interviewer_id ?? null,
-      can_send_email: p.can_send_email ?? null, // null = 0015_mail.sql not run yet
+      can_send_email: p.can_send_email ?? null, // null = 0016_mail.sql not run yet
     })),
     canCreateUsers: Boolean(process.env.SUPABASE_SERVICE_ROLE_KEY),
     tags: (tags.data ?? []).map((t) => ({ ...t, candidates: perTag[t.id] ?? 0 })),

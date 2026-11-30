@@ -50,7 +50,7 @@ export const getCurrentProfile = cache(async (): Promise<CurrentProfile | null> 
   const userId = auth?.claims?.sub;
   if (!userId) return null;
   // Profile + interviewer name in one query. Older databases lack newer columns, so fall back step by step:
-  // can_send_email arrives with 0015_mail.sql, access/interviewer_id with 0007_access_levels_and_delete.sql.
+  // can_send_email arrives with 0016_mail.sql, access/interviewer_id with 0007_access_levels_and_delete.sql.
   type Row = Record<string, unknown> & { is_active?: boolean; is_admin?: boolean; access?: string; interviewer_id?: number | null; interviewer?: { name: string } | null; can_send_email?: boolean };
   const base = "id, email, full_name, is_admin, is_active";
   const access = "access, interviewer_id, interviewer:interviewers(name)";

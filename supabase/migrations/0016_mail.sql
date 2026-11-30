@@ -1,6 +1,6 @@
 -- =============================================================================
--- 0015: Mail section (welcome email + Letter of Intent)
--- Run once in Supabase → SQL Editor, AFTER 0014_add_candidate_manually.sql.
+-- 0016: Mail section (welcome email + Letter of Intent)
+-- Run once in Supabase → SQL Editor, AFTER 0015_stage_list_upload.sql.
 --
 --   1. "Can send email" per team member (admins switch it on; admins can always send)
 --   2. A "Selected" stage (just before LOI Sent) whose candidates appear on the Mail page

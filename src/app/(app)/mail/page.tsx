@@ -28,7 +28,7 @@ export default async function MailPage() {
         <div className="rounded-lg border border-red-200 bg-red-50 p-6 text-sm text-red-800">
           Couldn&apos;t load the Mail list: {list.error.message}
           {/does not exist/i.test(list.error.message) && (
-            <p className="mt-2">Run <b>0015_mail.sql</b> in Supabase → SQL Editor, then reload.</p>
+            <p className="mt-2">Run <b>0016_mail.sql</b> in Supabase → SQL Editor, then reload.</p>
           )}
         </div>
       ) : (
