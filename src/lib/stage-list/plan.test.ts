@@ -31,6 +31,11 @@ describe("stage list", () => {
     expect(plan.notFound.map((r) => r.name)).toEqual(["Nobody"]);
     expect(planStageList(file, found, { target, includeSimilar: true }).toMove.map((x) => x.candidate.id)).toContain("priya");
   });
+  it("only looks at one role when asked", () => {
+    const both = [...found, p({ id: "ravi-hos", role: "HOS", name: "Ravi Kumar", name_norm: "ravi kumar", name_key: "ravi kumar" })];
+    expect(planStageList(file, both, { target }).toMove.map((x) => x.candidate.id)).toContain("ravi-hos");
+    expect(planStageList(file, both, { target, role: "ZBM" }).toMove.map((x) => x.candidate.id)).not.toContain("ravi-hos");
+  });
   it("suggests LOI Received, or the stage in the file name", () => {
     expect(suggestStage(stages, "people.csv")?.name).toBe("LOI Received");
     expect(suggestStage(stages, "webinar_invitation_list.csv")?.name).toBe("Webinar Invitation");

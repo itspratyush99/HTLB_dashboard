@@ -4,6 +4,7 @@
  * and moved to the chosen stage. Pure functions, unit-tested.
  */
 import { matchRow, type FoundPerson, type ListFile, type ListRow, type Pair } from "@/lib/interview-list/parse";
+import type { Role } from "@/lib/naukri/types";
 
 export interface StagePlan {
   toMove: Pair[]; // in an earlier stage → moved
@@ -17,8 +18,10 @@ export interface StagePlan {
 export function planStageList(
   file: ListFile,
   found: FoundPerson[],
-  opts: { target: { id: number; position: number }; includeSimilar?: boolean; includeLater?: boolean },
+  opts: { target: { id: number; position: number }; includeSimilar?: boolean; includeLater?: boolean; role?: Role | null },
 ): StagePlan {
+  // A ZBM file only looks at ZBM candidates (role null = both).
+  if (opts.role) found = found.filter((c) => c.role === opts.role);
   const plan: StagePlan = { toMove: [], later: [], already: [], similar: [], ambiguous: [], notFound: [] };
   for (const row of file.rows) {
     const m = matchRow(row, found);

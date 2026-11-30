@@ -11,6 +11,7 @@ import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 type Person = { name: string | null; file_name?: string | null; matched_by?: string; role?: string; phone?: string | null; email?: string | null; stage?: string; row?: number; existing?: { phone: string | null; stage: string }[] };
 interface Summary {
   stage?: string;
+  role?: string | null;
   include_later?: boolean;
   include_similar?: boolean;
   moved?: Person[];
@@ -38,7 +39,7 @@ export function StageListDetail({ upload }: { upload: Record<string, unknown> & 
     <>
       <PageHeader
         title={String(upload.file_name)}
-        description={`Stage list → ${s.stage ?? "—"} · uploaded ${formatDateTime(String(upload.uploaded_at))} by ${upload.uploader?.full_name ?? "—"}`}
+        description={`Stage list → ${s.stage ?? "—"}${s.role ? ` · ${s.role} only` : ""} · uploaded ${formatDateTime(String(upload.uploaded_at))} by ${upload.uploader?.full_name ?? "—"}`}
         actions={<Button asChild variant="ghost" size="sm"><Link href="/uploads"><ArrowLeft /> Upload History</Link></Button>}
       />
       <div className="mb-6 grid grid-cols-2 gap-3 sm:grid-cols-4">

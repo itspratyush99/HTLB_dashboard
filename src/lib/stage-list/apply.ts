@@ -7,7 +7,7 @@ const CHUNK = 1000;
 
 export async function applyStageList(
   supabase: SupabaseClient,
-  args: { fileName: string; fileSize: number; file: ListFile; plan: StagePlan; target: { id: number; name: string }; includeLater: boolean; includeSimilar: boolean },
+  args: { fileName: string; fileSize: number; file: ListFile; plan: StagePlan; target: { id: number; name: string }; includeLater: boolean; includeSimilar: boolean; role?: string | null },
 ): Promise<{ uploadId: string; moved: number }> {
   const { plan, file, target } = args;
   const pairs = [...plan.toMove, ...(args.includeLater ? plan.later : [])];
@@ -56,6 +56,7 @@ export async function applyStageList(
       unassigned_count: notChanged,
       summary: {
         stage: target.name,
+        role: args.role ?? null,
         include_later: args.includeLater,
         include_similar: args.includeSimilar,
         moved: plan.toMove.map(person),

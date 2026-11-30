@@ -134,7 +134,8 @@ Whenever you receive a new version:
 3. Merge the change on GitHub.
 
 **Upload History → Upload stage list (LOI…)**: drop a CSV / Excel of people who reached a stage (e.g. everyone whose LOI was received) and choose the stage. **LOI Received** is picked automatically when it exists (or the stage named in the file name).
-- Found by **name**, then mobile, then email — any one column is enough (same matching as the interviewer list). Both ZBM and HOS.
+- Found by **name**, then mobile, then email — any one column is enough (same matching as the interviewer list). If the name matches someone whose mobile differs and the file's mobile belongs to another person, the mobile wins.
+- **Look in:** ZBM + HOS, or one role. A file named like `HTLB-ZBM-…` only looks at ZBM (change it in the preview).
 - Earlier stages → moved. Already there → left. **Later stage** (e.g. Webinar Invitation) → left unless you tick *Move these back too*. Similar name / more than one match / not in tracker → listed, not changed.
 - Saved in Upload History (*Stage list*) and the Activity Log. Uploading the same file again moves nobody twice.
 

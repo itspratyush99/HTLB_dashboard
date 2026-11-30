@@ -10,6 +10,8 @@ import { readSheet } from "@/lib/naukri/read";
 import { findPeopleForList } from "@/lib/interview-list/apply";
 import { parseInterviewFile, type FoundPerson, type ListFile, type Pair } from "@/lib/interview-list/parse";
 import { planStageList, suggestStage } from "@/lib/stage-list/plan";
+import { roleFromFileName } from "@/lib/test-results/parse";
+import type { Role } from "@/lib/naukri/types";
 import { applyStageList } from "@/lib/stage-list/apply";
 import { cn } from "@/lib/utils";
 import { Button } from "@/components/ui/button";
@@ -37,6 +39,7 @@ export function StageListWizard() {
   const [stageId, setStageId] = useState<number | null>(null);
   const [includeSimilar, setIncludeSimilar] = useState(false);
   const [includeLater, setIncludeLater] = useState(false);
+  const [roleScope, setRoleScope] = useState<Role | null>(null);
   const [saving, setSaving] = useState(false);
 
   async function handleFile(file: File) {
@@ -57,6 +60,7 @@ export function StageListWizard() {
       setStageId(suggestStage(stages, file.name)?.id ?? (stages.some((s) => s.id === last) ? last : null));
       setIncludeSimilar(false);
       setIncludeLater(false);
+      setRoleScope(roleFromFileName(file.name));
       setStep({ name: "preview", loaded: { file, data, found, stages } });
     } catch (e) {
       setStep({ name: "rejected", file, message: e instanceof Error ? e.message : String(e) });
@@ -66,8 +70,8 @@ export function StageListWizard() {
   const loaded = step.name === "preview" ? step.loaded : null;
   const target = loaded?.stages.find((s) => s.id === stageId) ?? null;
   const plan = useMemo(
-    () => (loaded && target ? planStageList(loaded.data, loaded.found, { target, includeSimilar }) : null),
-    [loaded, target, includeSimilar],
+    () => (loaded && target ? planStageList(loaded.data, loaded.found, { target, includeSimilar, role: roleScope }) : null),
+    [loaded, target, includeSimilar, roleScope],
   );
   const moveCount = plan ? plan.toMove.length + (includeLater ? plan.later.length : 0) : 0;
   const notChanged = plan ? plan.notFound.length + plan.ambiguous.length + (includeSimilar ? 0 : plan.similar.length) + (includeLater ? 0 : plan.later.length) : 0;
@@ -76,7 +80,7 @@ export function StageListWizard() {
     if (!loaded || !plan || !target) return;
     setSaving(true);
     try {
-      const r = await applyStageList(supabase, { fileName: loaded.file.name, fileSize: loaded.file.size, file: loaded.data, plan, target, includeLater, includeSimilar });
+      const r = await applyStageList(supabase, { fileName: loaded.file.name, fileSize: loaded.file.size, file: loaded.data, plan, target, includeLater, includeSimilar, role: roleScope });
       try {
         localStorage.setItem(LAST_STAGE_KEY, String(target.id));
       } catch {}
@@ -143,6 +147,23 @@ export function StageListWizard() {
                 </button>
               ))}
             </div>
+            <div className="flex flex-wrap items-center gap-2 text-sm">
+              <span className="text-muted-foreground">Look in:</span>
+              {([null, "ZBM", "HOS"] as const).map((r) => (
+                <button
+                  key={r ?? "both"}
+                  type="button"
+                  onClick={() => setRoleScope(r)}
+                  className={cn(
+                    "rounded-full border px-3 py-1 text-xs font-medium transition-colors",
+                    roleScope === r ? "border-primary bg-primary text-white" : "border-black/10 bg-white/70 hover:bg-white",
+                  )}
+                >
+                  {r ?? "ZBM + HOS"}
+                </button>
+              ))}
+              {roleFromFileName(loaded.file.name) && <span className="text-xs text-muted-foreground">(from the file name)</span>}
+            </div>
             <p className="text-xs text-muted-foreground">
               Matching by{" "}
               {[
@@ -150,7 +171,7 @@ export function StageListWizard() {
                 loaded.data.columns.mobile && <>mobile (<i>{loaded.data.columns.mobile}</i>)</>,
                 loaded.data.columns.email && <>email (<i>{loaded.data.columns.email}</i>)</>,
               ].filter(Boolean).map((x, i, a) => <span key={i}>{x}{i < a.length - 1 ? ", then " : "."}</span>)}{" "}
-              {!loaded.stages.some((s) => /loi/i.test(s.name) && /rec/i.test(s.name)) && (
+              {!target && !loaded.stages.some((s) => /loi/i.test(s.name) && /rec/i.test(s.name)) && (
                 <>No &quot;LOI Received&quot; stage yet — add it in <Link className="text-primary hover:underline" href="/settings">Settings → Hiring stages</Link>, then upload again.</>
               )}
             </p>
