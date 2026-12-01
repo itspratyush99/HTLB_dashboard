@@ -147,10 +147,19 @@ Whenever you receive a new version:
 2. Set up sending once: see [Mail setup](#mail-setup) below.
 3. Merge the change on GitHub.
 
+### Jasmine: dark mode that follows the sun (no SQL)
+Merge the change on GitHub; nothing to run in Supabase.
+
+- **Auto** (default): dark from sunset to sunrise, light during the day. It switches by itself at sunrise and sunset, also with the tab left open. Sunrise and sunset are worked out on your device (no internet lookup) for **New Delhi**, or for your own location if you click **use my location** (rounded to ~1 km and kept only in that browser).
+- **Light** / **Dark**: always that theme. The choice is per browser.
+- Where: profile menu (top right) → **Theme**; on a phone: menu → **Theme**.
+- Email and LOI previews on the Mail page stay light, as the candidate will see them.
+- For developers: colours are CSS variables in `src/app/globals.css` (`:root` = light, `.dark` = dark), and the dark versions of fixed classes (`bg-white/70`, `text-red-700`…) are at the end of that file. Sun maths: `src/lib/theme.ts`.
+
 ### Iris: several Naukri files + Global search (no SQL)
 Merge the change on GitHub; nothing to run in Supabase.
 
-**Release names.** Every update is named after a flower, A to Z: Aster, Begonia, Camellia, Daffodil, Edelweiss, Freesia, Gardenia, Hibiscus, **Iris** (this one); next Jasmine, Kaner, Lotus, Marigold… The list is in `src/lib/releases.ts` and in the app under your profile menu → **What's new**. Add the next release at the top of that file.
+**Release names.** Every update is named after a flower, A to Z: Aster, Begonia, Camellia, Daffodil, Edelweiss, Freesia, Gardenia, Hibiscus, Iris, **Jasmine** (dark mode); next Kaner, Lotus, Marigold… The list is in `src/lib/releases.ts` and in the app under your profile menu → **What's new**. Add the next release at the top of that file.
 
 **Several Naukri files at once.** On **Upload Naukri file**, choose or drop several exports together. They're combined into one preview (the file list shows which rows came from which file), so someone in two files is caught as a duplicate, and they're imported as one Upload History entry ("2 files: …").
 

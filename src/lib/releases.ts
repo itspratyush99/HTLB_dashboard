@@ -1,7 +1,7 @@
 /**
  * Every update of the HTLB Candidate Tracker is named after a flower, in alphabetical order
  * (the way Android used sweets: Lollipop, KitKat…). Add the next release at the top.
- * Next names: Jasmine, Kaner, Lotus, Marigold, Neelkamal, Orchid, Parijat, Rose, Sunflower, Tulip…
+ * Next names: Kaner, Lotus, Marigold, Neelkamal, Orchid, Parijat, Rose, Sunflower, Tulip…
  */
 export interface Release {
   name: string;
@@ -10,6 +10,14 @@ export interface Release {
 }
 
 export const RELEASES: Release[] = [
+  {
+    name: "Jasmine",
+    date: "2026-12-01",
+    highlights: [
+      "Dark mode: automatic from sunset to sunrise (or always light / always dark), in your profile menu",
+      "Sun times worked out on your device for New Delhi, or your own location if you allow it",
+    ],
+  },
   {
     name: "Iris",
     date: "2026-12-01",

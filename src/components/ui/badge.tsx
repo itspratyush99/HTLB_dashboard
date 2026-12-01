@@ -11,14 +11,13 @@ export function Badge({
   style,
   ...props
 }: Omit<React.ComponentProps<"span">, "color"> & { color?: string | null }) {
-  const tint = color
-    ? { backgroundColor: `${color}1f`, color, borderColor: `${color}55`, ...style }
-    : style;
+  // The tint comes from CSS (.badge-tint) so dark mode can lighten the text.
+  const tint = color ? ({ "--badge": color, ...style } as React.CSSProperties) : style;
   return (
     <span
       className={cn(
         "inline-flex items-center whitespace-nowrap rounded-full border px-2 py-0.5 text-xs font-medium",
-        !color && "bg-secondary text-secondary-foreground",
+        color ? "badge-tint" : "bg-secondary text-secondary-foreground",
         className,
       )}
       style={tint}

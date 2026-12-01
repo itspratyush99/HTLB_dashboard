@@ -16,8 +16,8 @@ import { Input } from "@/components/ui/input";
 
 /* Chart colours (validated reference palette): one series hue, recessive chrome, reserved status red. */
 const SERIES = BRAND.forestLight;
-const GRID = "#e7e6e2";
-const AXIS_TEXT = "#6b6a66";
+const GRID = "var(--chart-grid)"; // light/dark from globals.css
+const AXIS_TEXT = "var(--chart-axis)";
 const CRITICAL = "#d03b3b";
 
 type RoleChoice = "BOTH" | "ZBM" | "HOS";

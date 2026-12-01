@@ -26,6 +26,7 @@ import {
 import { logout } from "@/lib/logout";
 import { CURRENT_RELEASE } from "@/lib/releases";
 import { WhatsNew } from "@/components/whats-new";
+import { ThemeSwitch } from "@/components/theme-switch";
 import { APP_NAME } from "@/lib/brand";
 import { cn } from "@/lib/utils";
 import type { Viewer } from "@/lib/viewer";
@@ -111,6 +112,8 @@ export function AppNav({ user, viewer }: Props) {
           <DropdownMenuContent align="end">
             <UserLabel user={user} viewer={viewer} />
             <DropdownMenuSeparator />
+            <ThemeSwitch />
+            <DropdownMenuSeparator />
             <DropdownMenuItem onSelect={() => setWhatsNew(true)}>
               <Flower2 /> What&apos;s new · {CURRENT_RELEASE.name}
             </DropdownMenuItem>
@@ -175,6 +178,9 @@ export function AppNav({ user, viewer }: Props) {
                 >
                   <LogOut className="size-4" /> {loggingOut ? "Logging out…" : "Log out"}
                 </button>
+              </div>
+              <div className="mt-2 rounded-2xl bg-white/60 py-1">
+                <ThemeSwitch />
               </div>
               <button
                 type="button"
