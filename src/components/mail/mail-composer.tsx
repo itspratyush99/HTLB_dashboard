@@ -320,8 +320,8 @@ export function MailComposer({ candidate, initialDraft, hasSavedDraft, log, me, 
                       title="Email preview"
                       sandbox=""
                       srcDoc={preview.html}
-                      className="mx-auto block h-[70vh] min-h-[480px] rounded-lg bg-white shadow-sm transition-[width]"
-                      style={{ width: view === "desktop" ? "100%" : 390, maxWidth: view === "desktop" ? 640 : 390 }}
+                      className="keep-light mx-auto block h-[70vh] min-h-[480px] rounded-lg shadow-sm transition-[width]"
+                      style={{ width: view === "desktop" ? "100%" : 390, maxWidth: view === "desktop" ? 640 : 390, background: "#fff" }}
                     />
                   ) : (
                     <div className="flex h-[60vh] items-center justify-center"><Loader2 className="size-5 animate-spin text-muted-foreground" /></div>
@@ -343,7 +343,7 @@ export function MailComposer({ candidate, initialDraft, hasSavedDraft, log, me, 
                   ) : null}
                 </div>
                 {loiUrl ? (
-                  <iframe title="LOI preview" src={loiUrl} className={`h-[75vh] min-h-[520px] w-full rounded-xl border border-black/[0.06] bg-white transition-opacity ${loiBusy ? "opacity-60" : ""}`} />
+                  <iframe title="LOI preview" src={loiUrl} className={`keep-light h-[75vh] min-h-[520px] w-full rounded-xl border border-black/[0.06] bg-white transition-opacity ${loiBusy ? "opacity-60" : ""}`} />
                 ) : (
                   <div className="flex h-[60vh] items-center justify-center rounded-xl border border-dashed border-black/15">
                     {loiBusy ? <Loader2 className="size-5 animate-spin text-muted-foreground" /> : <FileText className="size-6 text-muted-foreground" />}

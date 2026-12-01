@@ -36,6 +36,43 @@
   --glass: rgba(255, 255, 255, 0.68);
   --glass-strong: rgba(255, 255, 255, 0.82);
   --glass-border: rgba(255, 255, 255, 0.7);
+
+  --chart-grid: #e7e6e2;
+  --chart-axis: #6b6a66;
+}
+
+/* Dark theme (class="dark" on <html>, set from sunset to sunrise, or by choice). Same forest + gold. */
+.dark {
+  --background: #0d1411; /* deep forest night */
+  --foreground: #e9ece8;
+  --card: #151e19;
+  --card-foreground: #e9ece8;
+  --popover: #18221d;
+  --popover-foreground: #e9ece8;
+
+  --primary: #2f7d55; /* a little brighter so it reads on dark */
+  --primary-foreground: #ffffff;
+  --gold: #d4af37;
+  --gold-soft: rgba(212, 175, 55, 0.14);
+  --gold-deep: #e3c463;
+
+  --secondary: #1d2923;
+  --secondary-foreground: #cfe3d6;
+  --muted: #1a231f;
+  --muted-foreground: #9ba59f;
+  --accent: #1f2d26;
+  --accent-foreground: #e9ece8;
+  --destructive: #ef6161;
+  --border: #29352f;
+  --input: #34423a;
+  --ring: #d4af37;
+
+  --glass: rgba(22, 31, 26, 0.66);
+  --glass-strong: rgba(22, 31, 26, 0.88);
+  --glass-border: rgba(255, 255, 255, 0.07);
+
+  --chart-grid: #2a3530;
+  --chart-axis: #9ba59f;
 }
 
 @theme inline {
@@ -105,3 +142,57 @@
     backdrop-filter: blur(30px) saturate(180%);
   }
 }
+
+/* ------------------------------------------------------------------------------------------------
+ * Dark theme for the fixed light colours used in screens (bg-white/70, border-black/10, red-50…).
+ * Not in a layer, so these win over the Tailwind utilities only when <html class="dark">.
+ * The email and LOI previews (.keep-light) stay light, as the candidate will see them.
+ * ---------------------------------------------------------------------------------------------- */
+.dark { color-scheme: dark; }
+.dark :is(.bg-white) { background-color: #1b2520; }
+.dark :is(.bg-white\/90, .bg-white\/85, .bg-white\/80) { background-color: rgba(255, 255, 255, 0.07); }
+.dark :is(.bg-white\/70, .bg-white\/60, .bg-white\/50) { background-color: rgba(255, 255, 255, 0.05); }
+.dark :is(.hover\:bg-white:hover, .hover\:bg-white\/70:hover, .hover\:bg-white\/60:hover) { background-color: rgba(255, 255, 255, 0.1); }
+.dark .data-\[state\=active\]\:bg-white[data-state="active"] { background-color: #2a3831; }
+.dark :is(.bg-black\/\[0\.02\], .bg-black\/\[0\.025\], .bg-black\/\[0\.03\]) { background-color: rgba(255, 255, 255, 0.04); }
+.dark :is(.bg-black\/\[0\.05\], .bg-black\/\[0\.06\], .bg-black\/5) { background-color: rgba(255, 255, 255, 0.08); }
+.dark :is(.hover\:bg-black\/\[0\.05\]:hover, .hover\:bg-black\/5:hover, .hover\:bg-black\/\[0\.02\]:hover) { background-color: rgba(255, 255, 255, 0.09); }
+.dark :is(.border-black\/\[0\.04\], .border-black\/\[0\.06\]) { border-color: rgba(255, 255, 255, 0.07); }
+.dark .divide-black\/\[0\.06\] > :not(:last-child) { border-color: rgba(255, 255, 255, 0.07); }
+.dark :is(.border-black\/10) { border-color: rgba(255, 255, 255, 0.12); }
+.dark :is(.border-black\/15, .hover\:border-black\/15:hover) { border-color: rgba(255, 255, 255, 0.16); }
+.dark :is(.border-black\/20, .border-black\/30) { border-color: rgba(255, 255, 255, 0.24); }
+.dark :is(.ring-black\/10, .ring-black\/5) { --tw-ring-color: rgba(255, 255, 255, 0.1); }
+
+/* Status colours: soft tints and light text on dark. */
+.dark :is(.bg-red-50, .bg-red-50\/80, .bg-red-50\/70, .hover\:bg-red-50:hover) { background-color: rgba(239, 68, 68, 0.13); }
+.dark .bg-red-100 { background-color: rgba(239, 68, 68, 0.2); }
+.dark .border-red-200 { border-color: rgba(239, 68, 68, 0.38); }
+.dark :is(.text-red-600, .text-red-700, .text-red-800, .text-red-900) { color: #fca5a5; }
+.dark :is(.bg-amber-50, .bg-amber-50\/80, .bg-amber-50\/90) { background-color: rgba(245, 158, 11, 0.12); }
+.dark .bg-amber-100 { background-color: rgba(245, 158, 11, 0.2); }
+.dark :is(.border-amber-200, .border-amber-300) { border-color: rgba(245, 158, 11, 0.38); }
+.dark :is(.text-amber-600, .text-amber-700, .text-amber-800, .text-amber-900) { color: #fcd34d; }
+.dark :is(.bg-emerald-50, .bg-emerald-50\/60, .bg-emerald-50\/80, .bg-emerald-50\/90) { background-color: rgba(16, 185, 129, 0.12); }
+.dark .bg-emerald-100 { background-color: rgba(16, 185, 129, 0.2); }
+.dark :is(.border-emerald-200, .border-emerald-300) { border-color: rgba(16, 185, 129, 0.38); }
+.dark :is(.text-emerald-600, .text-emerald-700, .text-emerald-800, .text-emerald-900) { color: #6ee7b7; }
+.dark .text-primary { color: #7cc59c; } /* links and green text: lighter green on dark */
+.dark .glass {
+  box-shadow: 0 1px 2px rgba(0, 0, 0, 0.3), 0 10px 30px rgba(0, 0, 0, 0.35);
+}
+
+/* Coloured pills (stages, roles, tags, interviewers): tint from --badge, readable in both themes. */
+.badge-tint {
+  background-color: color-mix(in srgb, var(--badge) 12%, transparent);
+  color: var(--badge);
+  border-color: color-mix(in srgb, var(--badge) 33%, transparent);
+}
+.dark .badge-tint {
+  background-color: color-mix(in srgb, var(--badge) 24%, transparent);
+  color: color-mix(in oklab, var(--badge) 45%, white);
+  border-color: color-mix(in srgb, var(--badge) 50%, transparent);
+}
+
+/* Email / LOI previews show exactly what the candidate gets: always light. */
+.dark .keep-light { color-scheme: light; }

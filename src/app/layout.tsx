@@ -4,6 +4,8 @@ import { GeistMono } from "geist/font/mono";
 import { Toaster } from "@/components/ui/sonner";
 import { Backdrop } from "@/components/backdrop";
 import { APP_NAME, BRAND } from "@/lib/brand";
+import { themeBootScript } from "@/lib/theme";
+import { ThemeProvider } from "@/components/theme-provider";
 import "./globals.css";
 
 export const metadata: Metadata = {
@@ -23,11 +25,18 @@ export const viewport: Viewport = {
 
 export default function RootLayout({ children }: Readonly<{ children: React.ReactNode }>) {
   return (
-    <html lang="en">
+    // suppressHydrationWarning: the <head> script adds class="dark" before React loads.
+    <html lang="en" suppressHydrationWarning>
+      <head>
+        {/* Sets light/dark before the first paint (no flash). See src/lib/theme.ts. */}
+        <script dangerouslySetInnerHTML={{ __html: themeBootScript() }} />
+      </head>
       <body className={`${GeistSans.variable} ${GeistMono.variable} font-sans`}>
-        <Backdrop />
-        {children}
-        <Toaster />
+        <ThemeProvider>
+          <Backdrop />
+          {children}
+          <Toaster />
+        </ThemeProvider>
       </body>
     </html>
   );
