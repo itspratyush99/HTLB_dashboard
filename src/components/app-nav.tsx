@@ -15,6 +15,8 @@ import {
   Mail,
   Menu,
   Settings,
+  Search,
+  Flower2,
   ShieldCheck,
   UserRound,
   Users,
@@ -22,6 +24,8 @@ import {
   X,
 } from "lucide-react";
 import { logout } from "@/lib/logout";
+import { CURRENT_RELEASE } from "@/lib/releases";
+import { WhatsNew } from "@/components/whats-new";
 import { APP_NAME } from "@/lib/brand";
 import { cn } from "@/lib/utils";
 import type { Viewer } from "@/lib/viewer";
@@ -39,6 +43,7 @@ const NAV: { href: string; label: string; icon: typeof Users; fullOnly?: boolean
   { href: "/all", label: "All", icon: UsersRound },
   { href: "/zbm", label: "ZBM", icon: Users },
   { href: "/hos", label: "HOS", icon: UserRound },
+  { href: "/search", label: "Search", icon: Search, fullOnly: true },
   { href: "/dashboard", label: "Dashboard", icon: LayoutDashboard },
   { href: "/analytics", label: "Analytics", icon: BarChart3 },
   { href: "/mail", label: "Mail", icon: Mail, mailOnly: true },
@@ -57,6 +62,7 @@ export function AppNav({ user, viewer }: Props) {
   const items = NAV.filter((n) => !(n.fullOnly && viewer?.interviewerOnly) && !(n.mailOnly && !viewer?.canSendEmail));
   const [menuOpen, setMenuOpen] = useState(false);
   const [loggingOut, setLoggingOut] = useState(false);
+  const [whatsNew, setWhatsNew] = useState(false);
   useEffect(() => setMenuOpen(false), [pathname]); // close the phone menu after navigating
 
   const initials = user.full_name
@@ -105,6 +111,9 @@ export function AppNav({ user, viewer }: Props) {
           <DropdownMenuContent align="end">
             <UserLabel user={user} viewer={viewer} />
             <DropdownMenuSeparator />
+            <DropdownMenuItem onSelect={() => setWhatsNew(true)}>
+              <Flower2 /> What&apos;s new · {CURRENT_RELEASE.name}
+            </DropdownMenuItem>
             <DropdownMenuItem
               onSelect={(e) => {
                 e.preventDefault();
@@ -167,9 +176,20 @@ export function AppNav({ user, viewer }: Props) {
                   <LogOut className="size-4" /> {loggingOut ? "Logging out…" : "Log out"}
                 </button>
               </div>
+              <button
+                type="button"
+                onClick={() => {
+                  setMenuOpen(false);
+                  setWhatsNew(true);
+                }}
+                className="mt-2 flex w-full items-center justify-center gap-1.5 rounded-2xl py-2 text-xs text-muted-foreground hover:bg-white/60"
+              >
+                <Flower2 className="size-3.5 text-[#c9a227]" /> {CURRENT_RELEASE.name} · What&apos;s new
+              </button>
             </DialogPrimitive.Content>
           </DialogPrimitive.Portal>
         </DialogPrimitive.Root>
+        <WhatsNew open={whatsNew} onOpenChange={setWhatsNew} />
       </div>
     </header>
   );

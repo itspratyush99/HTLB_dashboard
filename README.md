@@ -147,6 +147,19 @@ Whenever you receive a new version:
 2. Set up sending once: see [Mail setup](#mail-setup) below.
 3. Merge the change on GitHub.
 
+### Iris: several Naukri files + Global search (no SQL)
+Merge the change on GitHub; nothing to run in Supabase.
+
+**Release names.** Every update is named after a flower, A to Z: Aster, Begonia, Camellia, Daffodil, Edelweiss, Freesia, Gardenia, Hibiscus, **Iris** (this one); next Jasmine, Kaner, Lotus, Marigold… The list is in `src/lib/releases.ts` and in the app under your profile menu → **What's new**. Add the next release at the top of that file.
+
+**Several Naukri files at once.** On **Upload Naukri file**, choose or drop several exports together. They're combined into one preview (the file list shows which rows came from which file), so someone in two files is caught as a duplicate, and they're imported as one Upload History entry ("2 files: …").
+
+**Global search** (menu → **Search**, admins and team members). Drop a CSV / Excel with any of name, mobile or email — or paste lines like `Ravi Kumar, 9876543210`, an email, or a number.
+- **Found** (ticked): same mobile, same email, or the same name when only one person in that role has it.
+- **Possible** (not ticked, amber): middle name differs ("Prashant Kale" ~ "Prashant Suresh Kale"), similar spelling, same surname with a similar first name, same first name with a similar surname, same email username at another domain, a mobile one digit off, or a name several people share.
+- **Not in tracker**: tick them (or **Not in tracker (from list)**) to export them with the name and mobile from your list.
+- **Download for AI Sensy** makes the same CSV as the Bulk Sender export (Name, Mobile Number, Source, Tags, booking_at; BOM; one row per mobile), named `Search_<list>_<date>.csv`, and logs it in the Activity Log. Look in ZBM + HOS or one role.
+
 ### Adding the stage-list upload (if you already run 0014)
 1. Run **`0015_stage_list_upload.sql`** in the SQL Editor. No data changes.
 2. If you don't have an **LOI Received** stage yet, add it in **Settings → Hiring stages** (after LOI Sent).

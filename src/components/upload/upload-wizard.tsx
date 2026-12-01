@@ -11,19 +11,22 @@ import { fetchExistingMatches, fetchRoleRules, runImport, type ImportResult } fr
 import { parseNaukriRows } from "@/lib/naukri/parse";
 import { buildPlan, toImportRequest, type FlagDecision, type RoleDecision } from "@/lib/naukri/plan";
 import { readSheet } from "@/lib/naukri/read";
+import { combinedName, combineSheets, type FileRange } from "@/lib/naukri/combine";
 import type { ParseResult } from "@/lib/naukri/types";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent } from "@/components/ui/card";
 import { Dropzone } from "./dropzone";
 import { UploadPreview } from "./upload-preview";
 
+/** One or more Naukri files, combined. `name`/`size` are what Upload History records. */
+type Upload = { name: string; size: number; ranges: FileRange[] };
 type Step =
   | { name: "pick" }
-  | { name: "reading"; file: File; message: string }
-  | { name: "rejected"; file: File; message: string }
-  | { name: "preview"; file: File; parse: ParseResult; existing: ExistingCandidate[] }
-  | { name: "importing"; file: File; done: number; total: number }
-  | { name: "done"; file: File; result: ImportResult };
+  | { name: "reading"; file: Upload; message: string }
+  | { name: "rejected"; file: Upload; message: string }
+  | { name: "preview"; file: Upload; parse: ParseResult; existing: ExistingCandidate[] }
+  | { name: "importing"; file: Upload; done: number; total: number }
+  | { name: "done"; file: Upload; result: ImportResult };
 
 const sizeLabel = (bytes: number) => (bytes > 1024 * 1024 ? `${(bytes / 1024 / 1024).toFixed(1)} MB` : `${Math.ceil(bytes / 1024)} KB`);
 
@@ -46,25 +49,39 @@ export function UploadWizard() {
     setFlagDecisions({});
   }
 
-  async function handleFile(file: File) {
+  async function handleFiles(files: File[]) {
     reset();
-    setStep({ name: "reading", file, message: "Reading the file…" });
+    const pending: Upload = {
+      name: files.length === 1 ? files[0].name : `${files.length} files`,
+      size: files.reduce((n, f) => n + f.size, 0),
+      ranges: files.map((f) => ({ name: f.name, size: f.size, from: 0, to: 0, rows: 0 })),
+    };
+    let file = pending;
+    setStep({ name: "reading", file, message: files.length === 1 ? "Reading the file…" : `Reading ${files.length} files…` });
     try {
       const supabase = createClient();
-      const [buffer, rules] = await Promise.all([file.arrayBuffer(), fetchRoleRules(supabase)]);
-      const sheet = readSheet(buffer, file.name);
-      const parse = parseNaukriRows(sheet, rules);
-
-      if (parse.missingColumns.length) {
-        setStep({
-          name: "rejected",
-          file,
-          message: `This doesn't look like a Naukri candidate export. Missing column(s): ${parse.missingColumns.join(", ")}.`,
-        });
-        return;
+      const rules = await fetchRoleRules(supabase);
+      const sheets = [];
+      for (const f of files) {
+        const sheet = readSheet(await f.arrayBuffer(), f.name);
+        // Each file must be a Naukri export on its own.
+        const own = parseNaukriRows(sheet, rules);
+        if (own.missingColumns.length) {
+          setStep({
+            name: "rejected",
+            file,
+            message: `"${f.name}" doesn't look like a Naukri candidate export. Missing column(s): ${own.missingColumns.join(", ")}.`,
+          });
+          return;
+        }
+        sheets.push({ name: f.name, size: f.size, sheet });
       }
+      const combined = combineSheets(sheets);
+      file = { name: combinedName(combined.ranges), size: pending.size, ranges: combined.ranges };
+      const parse = parseNaukriRows(combined.sheet, rules);
+
       if (!parse.totalRows) {
-        setStep({ name: "rejected", file, message: "The file has a header row but no candidates." });
+        setStep({ name: "rejected", file, message: files.length === 1 ? "The file has a header row but no candidates." : "The files have header rows but no candidates." });
         return;
       }
 
@@ -103,7 +120,15 @@ export function UploadWizard() {
   // ---------------------------------------------------------------- render
 
   if (step.name === "pick") {
-    return <Dropzone onFile={handleFile} onReject={(m) => toast.error(m)} />;
+    return (
+      <Dropzone
+        multiple
+        onFiles={handleFiles}
+        onReject={(m) => toast.error(m)}
+        title="Drop today\u2019s Naukri export(s) here"
+        hint=".xlsx, .xls or .csv · one or several files at once (they're checked together for duplicates) · up to 15 MB each"
+      />
+    );
   }
 
   return (
@@ -218,19 +243,30 @@ export function UploadWizard() {
   );
 }
 
-function FileBar({ file, onReset }: { file: File; onReset?: () => void }) {
+function FileBar({ file, onReset }: { file: Upload; onReset?: () => void }) {
+  const many = file.ranges.length > 1;
   return (
-    <div className="glass flex items-center justify-between gap-3 rounded-2xl px-4 py-3">
-      <div className="flex min-w-0 items-center gap-3">
-        <FileSpreadsheet className="size-5 shrink-0 text-emerald-600" />
+    <div className="glass flex items-start justify-between gap-3 rounded-2xl px-4 py-3">
+      <div className="flex min-w-0 items-start gap-3">
+        <FileSpreadsheet className="mt-0.5 size-5 shrink-0 text-emerald-600" />
         <div className="min-w-0">
-          <p className="truncate text-sm font-medium">{file.name}</p>
+          <p className="truncate text-sm font-medium">{many ? `${file.ranges.length} Naukri files, checked together` : file.name}</p>
           <p className="text-xs text-muted-foreground">{sizeLabel(file.size)}</p>
+          {many && (
+            <ul className="mt-1.5 space-y-0.5 text-xs text-muted-foreground">
+              {file.ranges.map((r) => (
+                <li key={r.name}>
+                  <span className="font-medium text-foreground">{r.name}</span>
+                  {r.rows ? ` · ${r.rows} row${r.rows === 1 ? "" : "s"} (rows ${r.from}–${r.to} in the preview)` : ""}
+                </li>
+              ))}
+            </ul>
+          )}
         </div>
       </div>
       {onReset && (
         <Button variant="ghost" size="sm" onClick={onReset}>
-          <RotateCcw /> Choose another file
+          <RotateCcw /> {many ? "Choose other files" : "Choose another file"}
         </Button>
       )}
     </div>

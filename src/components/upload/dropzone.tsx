@@ -6,18 +6,38 @@ import { ACCEPTED_EXTENSIONS, MAX_FILE_BYTES } from "@/lib/naukri/read";
 import { cn } from "@/lib/utils";
 import { Button } from "@/components/ui/button";
 
-/** Drag-and-drop area (also clickable) that accepts one .xlsx / .xls / .csv file. */
-export function Dropzone({ onFile, onReject }: { onFile: (file: File) => void; onReject: (message: string) => void }) {
+/**
+ * Drag-and-drop area (also clickable) for .xlsx / .xls / .csv files.
+ * One file → onFile. With `multiple`, several files at once → onFiles.
+ */
+export function Dropzone({
+  onFile,
+  onFiles,
+  onReject,
+  multiple = false,
+  title = "Drop today\u2019s Naukri export here",
+  hint,
+}: {
+  onFile?: (file: File) => void;
+  onFiles?: (files: File[]) => void;
+  onReject: (message: string) => void;
+  multiple?: boolean;
+  title?: string;
+  hint?: string;
+}) {
   const input = useRef<HTMLInputElement>(null);
   const [dragging, setDragging] = useState(false);
 
-  function accept(files: FileList | null) {
-    const file = files?.[0];
-    if (!file) return;
-    const ext = file.name.slice(file.name.lastIndexOf(".")).toLowerCase();
-    if (!ACCEPTED_EXTENSIONS.includes(ext)) return onReject(`"${file.name}" is not an .xlsx, .xls or .csv file.`);
-    if (file.size > MAX_FILE_BYTES) return onReject(`"${file.name}" is larger than 15 MB.`);
-    onFile(file);
+  function accept(list: FileList | null) {
+    const files = [...(list ?? [])].slice(0, multiple ? undefined : 1);
+    if (!files.length) return;
+    for (const file of files) {
+      const ext = file.name.slice(file.name.lastIndexOf(".")).toLowerCase();
+      if (!ACCEPTED_EXTENSIONS.includes(ext)) return onReject(`"${file.name}" is not an .xlsx, .xls or .csv file.`);
+      if (file.size > MAX_FILE_BYTES) return onReject(`"${file.name}" is larger than 15 MB.`);
+    }
+    if (multiple && onFiles) onFiles(files);
+    else onFile?.(files[0]);
   }
 
   return (
@@ -42,11 +62,13 @@ export function Dropzone({ onFile, onReject }: { onFile: (file: File) => void; o
         {dragging ? <FileSpreadsheet className="size-7" /> : <UploadCloud className="size-7" />}
       </div>
       <div>
-        <p className="font-medium">Drop today&apos;s Naukri export here</p>
-        <p className="mt-1 text-sm text-muted-foreground">.xlsx, .xls or .csv · one file at a time · up to 15 MB</p>
+        <p className="font-medium">{title}</p>
+        <p className="mt-1 text-sm text-muted-foreground">
+          {hint ?? `.xlsx, .xls or .csv · ${multiple ? "one or more files" : "one file at a time"} · up to 15 MB${multiple ? " each" : ""}`}
+        </p>
       </div>
       <Button type="button" variant="outline" size="sm" onClick={(e) => (e.stopPropagation(), input.current?.click())}>
-        Choose file
+        {multiple ? "Choose files" : "Choose file"}
       </Button>
       <p className="max-w-md text-xs text-muted-foreground">
         The file is read in your browser. Nothing is saved until you review the preview and click Import.
@@ -56,6 +78,7 @@ export function Dropzone({ onFile, onReject }: { onFile: (file: File) => void; o
         type="file"
         className="hidden"
         accept={ACCEPTED_EXTENSIONS.join(",")}
+        multiple={multiple}
         onChange={(e) => {
           accept(e.target.files);
           e.target.value = "";
