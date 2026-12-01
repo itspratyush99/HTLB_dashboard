@@ -1,0 +1,44 @@
+/**
+ * Every update of the HTLB Candidate Tracker is named after a flower, in alphabetical order
+ * (the way Android used sweets: Lollipop, KitKat…). Add the next release at the top.
+ * Next names: Jasmine, Kaner, Lotus, Marigold, Neelkamal, Orchid, Parijat, Rose, Sunflower, Tulip…
+ */
+export interface Release {
+  name: string;
+  date: string; // YYYY-MM-DD
+  highlights: string[];
+}
+
+export const RELEASES: Release[] = [
+  {
+    name: "Iris",
+    date: "2026-12-01",
+    highlights: [
+      "Import several Naukri files at once, checked together for duplicates",
+      "Global search: drop a list (or paste), find people by mobile, email and name, see possible matches, download the AI Sensy CSV",
+      "Every update now has a flower name (What's new in your profile menu)",
+    ],
+  },
+  {
+    name: "Hibiscus",
+    date: "2026-12-01",
+    highlights: ["Mail: welcome email with the Letter of Intent PDF, Selected stage, who-can-send permission", "LOI PDF works on the live site"],
+  },
+  {
+    name: "Gardenia",
+    date: "2026-11-30",
+    highlights: ["All tab (ZBM + HOS together)", "Add candidate by hand", "Upload stage list (e.g. LOI Sent / LOI Received)", "Faster page loads and tab switches"],
+  },
+  { name: "Freesia", date: "2026-11-27", highlights: ["Interviewer list matches by name, then mobile, then email", "Similar names and same-name checks"] },
+  { name: "Edelweiss", date: "2026-11-26", highlights: ["Interviewer-list upload: move people to 1:1 Aligned with an interviewer", "1:1 dates, automatic Rescheduled when the time changes"] },
+  { name: "Daffodil", date: "2026-11-20", highlights: ["Test-results upload adds people who aren't in the tracker", "Naukri upload fills in their details later"] },
+  { name: "Camellia", date: "2026-11-20", highlights: ["Rescheduled tag for 1:1 interviews", "Log out fixed"] },
+  { name: "Begonia", date: "2026-11-19", highlights: ["Shortlisted tags (72h, 48h, 24h, Hold) with quick buttons", "Test-results upload moves people to Test Cleared"] },
+  {
+    name: "Aster",
+    date: "2026-11-14",
+    highlights: ["First release: Naukri upload, stages, interviewers, Bulk Sender export, Dashboard, Analytics, Activity Log, Settings", "Interviewer logins, admin delete"],
+  },
+];
+
+export const CURRENT_RELEASE = RELEASES[0];
