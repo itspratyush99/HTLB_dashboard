@@ -232,6 +232,7 @@ function Entry({ g, onOpenCandidate }: { g: Group; onOpenCandidate: (id: string)
         {who} uploaded{" "}
         {g.upload_id ? <Link className="font-medium text-primary hover:underline" href={`/uploads/${g.upload_id}`}>{str(d.file_name)}</Link> : str(d.file_name)}: <b>{str(d.new_added)} new</b>
         {" "}(ZBM {str(d.zbm_added)} · HOS {str(d.hos_added)}), {str(d.duplicates_skipped)} duplicates skipped
+        {Number(d.not_shortlisted) > 0 ? <>, <b className="text-amber-700">{str(d.not_shortlisted)} not shortlisted</b></> : null}
         {Number(d.completed) > 0 ? <>, details filled in for <b>{str(d.completed)}</b> added earlier from a file</> : null}
         {d.failed ? <span className="text-amber-700"> · stopped part-way</span> : null}
       </>

@@ -7,7 +7,8 @@ import { CheckCircle2, FileSpreadsheet, Loader2, RotateCcw, XCircle } from "luci
 import { toast } from "sonner";
 import { createClient } from "@/lib/supabase/client";
 import type { ExistingCandidate } from "@/lib/naukri/dedupe";
-import { fetchExistingMatches, fetchRoleRules, runImport, type ImportResult } from "@/lib/naukri/import";
+import { fetchExistingMatches, fetchRoleRules, fetchShortlistRules, runImport, type ImportResult } from "@/lib/naukri/import";
+import { describeRules, type ShortlistRules } from "@/lib/naukri/shortlist";
 import { parseNaukriRows } from "@/lib/naukri/parse";
 import { buildPlan, toImportRequest, type FlagDecision, type RoleDecision } from "@/lib/naukri/plan";
 import { readSheet } from "@/lib/naukri/read";
@@ -24,7 +25,7 @@ type Step =
   | { name: "pick" }
   | { name: "reading"; file: Upload; message: string }
   | { name: "rejected"; file: Upload; message: string }
-  | { name: "preview"; file: Upload; parse: ParseResult; existing: ExistingCandidate[] }
+  | { name: "preview"; file: Upload; parse: ParseResult; existing: ExistingCandidate[]; rules: ShortlistRules }
   | { name: "importing"; file: Upload; done: number; total: number }
   | { name: "done"; file: Upload; result: ImportResult };
 
@@ -36,11 +37,13 @@ export function UploadWizard() {
   const [step, setStep] = useState<Step>({ name: "pick" });
   const [roleDecisions, setRoleDecisions] = useState<Record<number, RoleDecision>>({});
   const [flagDecisions, setFlagDecisions] = useState<Record<number, FlagDecision>>({});
+  const [applyRules, setApplyRules] = useState(true); // shortlisting for this upload (Settings decides the default)
 
   const preview = step.name === "preview" ? step : null;
+  const activeRules = preview && applyRules && preview.rules.enabled ? preview.rules : null;
   const plan = useMemo(
-    () => (preview ? buildPlan(preview.parse, preview.existing, roleDecisions, flagDecisions) : null),
-    [preview, roleDecisions, flagDecisions],
+    () => (preview ? buildPlan(preview.parse, preview.existing, roleDecisions, flagDecisions, activeRules) : null),
+    [preview, roleDecisions, flagDecisions, activeRules],
   );
 
   function reset() {
@@ -60,7 +63,8 @@ export function UploadWizard() {
     setStep({ name: "reading", file, message: files.length === 1 ? "Reading the file…" : `Reading ${files.length} files…` });
     try {
       const supabase = createClient();
-      const rules = await fetchRoleRules(supabase);
+      const [rules, shortlistRules] = await Promise.all([fetchRoleRules(supabase), fetchShortlistRules(supabase)]);
+      setApplyRules(shortlistRules.enabled);
       const sheets = [];
       for (const f of files) {
         const sheet = readSheet(await f.arrayBuffer(), f.name);
@@ -91,7 +95,7 @@ export function UploadWizard() {
         parse.rows.map((r) => r.candidate.primary_phone ?? ""),
         parse.rows.map((r) => r.candidate.email_norm ?? ""),
       );
-      setStep({ name: "preview", file, parse, existing });
+      setStep({ name: "preview", file, parse, existing, rules: shortlistRules });
     } catch (e) {
       const message = e instanceof Error ? e.message : String(e);
       setStep({ name: "rejected", file, message: `Couldn't read this file: ${message}` });
@@ -100,7 +104,7 @@ export function UploadWizard() {
 
   async function handleImport() {
     if (!preview || !plan) return;
-    const request = toImportRequest(plan, preview.parse, preview.file, flagDecisions);
+    const request = toImportRequest(plan, preview.parse, preview.file, flagDecisions, activeRules ? describeRules(activeRules) : null);
     const file = preview.file;
     setStep({ name: "importing", file, done: 0, total: request.candidates.length });
     try {
@@ -160,6 +164,9 @@ export function UploadWizard() {
           <UploadPreview
             parse={step.parse}
             plan={plan}
+            rules={step.rules}
+            applyRules={applyRules && step.rules.enabled}
+            onApplyRules={setApplyRules}
             roleDecisions={roleDecisions}
             flagDecisions={flagDecisions}
             onRoleDecision={(row, d) => setRoleDecisions((s) => ({ ...s, [row]: d }))}

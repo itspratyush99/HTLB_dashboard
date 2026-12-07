@@ -17,6 +17,7 @@ import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, D
 import { Input } from "@/components/ui/input";
 import { Segmented } from "@/components/ui/segmented";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
+import { DELHI_NCR_PLACES, type ShortlistRules } from "@/lib/naukri/shortlist";
 
 export interface SettingsData {
   me: { id: string; is_admin: boolean };
@@ -29,6 +30,7 @@ export interface SettingsData {
   tags: { id: number; name: string; color: string; position: number; candidates: number }[];
   testStageId: number | null;
   mailStageId: number | null; // candidates in this stage appear on the Mail page
+  shortlistRules: ShortlistRules;
 }
 
 /** Colours offered for stages and interviewers (any other colour can be picked too). */
@@ -58,6 +60,7 @@ export function SettingsView({ data }: { data: SettingsData }) {
     <Tabs defaultValue="stages">
       <TabsList>
         <TabsTrigger value="stages">Stages</TabsTrigger>
+        <TabsTrigger value="shortlisting">Shortlisting</TabsTrigger>
         <TabsTrigger value="tags">Shortlist tags</TabsTrigger>
         <TabsTrigger value="interviewers">Interviewers</TabsTrigger>
         <TabsTrigger value="keywords">Role keywords</TabsTrigger>
@@ -65,6 +68,7 @@ export function SettingsView({ data }: { data: SettingsData }) {
         <TabsTrigger value="team">Team users</TabsTrigger>
       </TabsList>
       <TabsContent value="stages"><Stages data={data} /></TabsContent>
+      <TabsContent value="shortlisting"><Shortlisting data={data} /></TabsContent>
       <TabsContent value="tags"><ShortlistTags data={data} /></TabsContent>
       <TabsContent value="interviewers"><Interviewers data={data} /></TabsContent>
       <TabsContent value="keywords"><Keywords data={data} /></TabsContent>
@@ -509,6 +513,77 @@ function Limits({ data }: { data: SettingsData }) {
           <div className="flex items-center gap-2"><Input type="number" min={1} max={100} value={minConv} onChange={(e) => setMinConv(e.target.value)} className="w-28" /> %</div>
         </label>
         <Button type="submit" disabled={pending} className="justify-self-start">{pending && <Loader2 className="animate-spin" />} Save limits</Button>
+      </form>
+    </Panel>
+  );
+}
+
+// ------------------------------------------------------------------ Shortlisting rules (Naukri upload)
+
+function Shortlisting({ data }: { data: SettingsData }) {
+  const supabase = useMemo(() => createClient(), []);
+  const { save, pending } = useSave();
+  const r = data.shortlistRules;
+  const [enabled, setEnabled] = useState(r.enabled);
+  const [hos, setHos] = useState(String(r.minLakhs.HOS));
+  const [zbm, setZbm] = useState(String(r.minLakhs.ZBM));
+  const [freshers, setFreshers] = useState(r.excludeFreshers);
+  const [missing, setMissing] = useState<ShortlistRules["missingSalary"]>(r.missingSalary);
+  const [places, setPlaces] = useState(r.excludedPlaces.join(", "));
+
+  async function submit(e: React.FormEvent) {
+    e.preventDefault();
+    const h = Number(hos), z = Number(zbm);
+    if (!(h >= 0 && h <= 1000) || !(z >= 0 && z <= 1000)) return toast.error("Minimum salary must be a number of lakhs, e.g. 24 or 4.5.");
+    const list = [...new Set(places.split(/[,\n]/).map((p) => p.trim()).filter(Boolean))];
+    const value: ShortlistRules = { enabled, minLakhs: { HOS: h, ZBM: z }, excludeFreshers: freshers, missingSalary: missing, excludedPlaces: list };
+    await save(() => supabase.from("app_settings").upsert({ key: "shortlist_rules", value }), "Shortlisting rules saved. The next Naukri upload uses them.");
+  }
+
+  return (
+    <Panel
+      title="Shortlisting rules"
+      description="Applied when a Naukri file is uploaded: only people who meet every rule are imported. The others are counted and listed with the reason in the preview and in Upload History. Each upload can still switch the rules off (for a file that's already shortlisted)."
+    >
+      <form onSubmit={submit} className="grid max-w-2xl gap-5">
+        <label className="flex items-center gap-2 text-sm font-medium">
+          <input type="checkbox" className="size-4 accent-[#1f4d36]" checked={enabled} onChange={(e) => setEnabled(e.target.checked)} />
+          Shortlist automatically on every Naukri upload
+        </label>
+        <div className="grid gap-4 sm:grid-cols-2">
+          <label className="grid gap-1.5 text-sm">
+            <span className="font-medium">HOS: minimum annual salary</span>
+            <div className="flex items-center gap-2"><Input type="number" min={0} step="0.1" value={hos} onChange={(e) => setHos(e.target.value)} className="w-28" /> LPA</div>
+            <span className="text-xs text-muted-foreground">Below this = not shortlisted. Default 24.</span>
+          </label>
+          <label className="grid gap-1.5 text-sm">
+            <span className="font-medium">ZBM: minimum annual salary</span>
+            <div className="flex items-center gap-2"><Input type="number" min={0} step="0.1" value={zbm} onChange={(e) => setZbm(e.target.value)} className="w-28" /> LPA</div>
+            <span className="text-xs text-muted-foreground">Below this = not shortlisted. Default 4.</span>
+          </label>
+        </div>
+        <label className="grid gap-1.5 text-sm">
+          <span className="font-medium">If the file has no salary for someone</span>
+          <select className="h-9 w-fit max-w-full rounded-lg border border-black/10 bg-white/80 px-2 pr-8 text-sm" value={missing} onChange={(e) => setMissing(e.target.value as ShortlistRules["missingSalary"])}>
+            <option value="reject">Not shortlisted (salary can&apos;t be checked)</option>
+            <option value="keep">Shortlisted anyway</option>
+          </select>
+        </label>
+        <label className="flex items-center gap-2 text-sm">
+          <input type="checkbox" className="size-4 accent-[#1f4d36]" checked={freshers} onChange={(e) => setFreshers(e.target.checked)} />
+          <span><b>No freshers</b> <span className="text-muted-foreground">(Naukri experience &quot;Fresher&quot; or 0 years 0 months)</span></span>
+        </label>
+        <label className="grid gap-1.5 text-sm">
+          <span className="font-medium">Not shortlisted when the current location is in (Delhi NCR)</span>
+          <span className="text-xs text-muted-foreground">
+            Separate with commas. Whole words are matched in the candidate&apos;s current location, any capitals (&quot;Gurgaon/Gurugram&quot;, &quot;Noida, UP&quot;). The default is the official National Capital Region: Delhi and its NCR districts in Haryana, UP and Rajasthan.
+          </span>
+          <textarea rows={5} value={places} onChange={(e) => setPlaces(e.target.value)} className="rounded-xl border border-black/10 bg-white/80 px-3 py-2 text-sm" />
+          <button type="button" className="justify-self-start text-xs text-primary hover:underline" onClick={() => setPlaces(DELHI_NCR_PLACES.join(", "))}>
+            Reset to the full Delhi NCR list
+          </button>
+        </label>
+        <Button type="submit" disabled={pending} className="justify-self-start">{pending && <Loader2 className="animate-spin" />} Save rules</Button>
       </form>
     </Panel>
   );

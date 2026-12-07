@@ -68,6 +68,7 @@ export default async function UploadsPage({ searchParams }: { searchParams: Prom
                 <TableHead className="text-right">Total rows</TableHead>
                 <TableHead className="text-right">Added / moved</TableHead>
                 <TableHead className="text-right">Skipped</TableHead>
+                <TableHead className="text-right">Not shortlisted</TableHead>
                 <TableHead>Possible duplicates</TableHead>
                 <TableHead className="text-right">Unassigned / not found</TableHead>
                 <TableHead className="text-right">Errors</TableHead>
@@ -94,6 +95,10 @@ export default async function UploadsPage({ searchParams }: { searchParams: Prom
                     {cell(u.total_rows, "text-right tabular-nums")}
                     {cell(<b className="text-emerald-700">{u.new_added}</b>, "text-right tabular-nums")}
                     {cell(u.duplicates_skipped, "text-right tabular-nums")}
+                    {cell(
+                      typeof u.summary?.not_shortlisted_count === "number" ? <span className={u.summary.not_shortlisted_count ? "text-amber-700" : ""}>{u.summary.not_shortlisted_count}</span> : <span className="text-muted-foreground">—</span>,
+                      "text-right tabular-nums",
+                    )}
                     {cell(
                       test ? (
                         <span className="text-muted-foreground">—</span>

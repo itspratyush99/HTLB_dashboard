@@ -1,10 +1,11 @@
 "use client";
 
-import { AlertTriangle, Ban, CheckCircle2, Copy, FileWarning, HelpCircle, Info, Users } from "lucide-react";
+import { AlertTriangle, Ban, CheckCircle2, Copy, FileWarning, Filter, HelpCircle, Info, Users } from "lucide-react";
 import { normaliseName } from "@/lib/naukri/clean";
 import type { Match } from "@/lib/naukri/dedupe";
 import type { FlagDecision, Plan, PlannedRow, RoleDecision } from "@/lib/naukri/plan";
 import type { ParseResult } from "@/lib/naukri/types";
+import { describeRules, type ShortlistRules } from "@/lib/naukri/shortlist";
 import { formatDate } from "@/lib/dates";
 import { ROLE_COLORS } from "@/lib/brand";
 import { cn } from "@/lib/utils";
@@ -25,6 +26,9 @@ export interface UploadPreviewProps {
   onFlagDecision: (row: number, d: FlagDecision) => void;
   onBulkRole: (d: RoleDecision) => void;
   onBulkFlag: (d: FlagDecision) => void;
+  rules: ShortlistRules;
+  applyRules: boolean;
+  onApplyRules: (on: boolean) => void;
 }
 
 export function UploadPreview(props: UploadPreviewProps) {
@@ -34,12 +38,37 @@ export function UploadPreview(props: UploadPreviewProps) {
 
   return (
     <div className="flex flex-col gap-6">
+      {/* Shortlisting rules */}
+      <div className={cn("glass flex flex-wrap items-center gap-x-4 gap-y-2 rounded-2xl px-4 py-3", props.applyRules ? "border-[#c9a227]/40" : "")}>
+        <Filter className="size-4 shrink-0 text-[#9a7a12]" />
+        <div className="min-w-0 flex-1 text-sm">
+          {props.applyRules ? (
+            <>
+              <b>Shortlisting on:</b> only people who meet the rules are imported. <span className="text-muted-foreground">{describeRules(props.rules)}.</span>{" "}
+              <b className="text-amber-700">{plan.counts.notShortlisted} not shortlisted</b>
+              {plan.counts.notShortlisted > 0 && <span className="text-muted-foreground"> (ZBM {plan.counts.notShortlistedZbm} · HOS {plan.counts.notShortlistedHos})</span>}
+            </>
+          ) : (
+            <><b>Shortlisting off</b> for this file: everyone is imported, as before. <span className="text-muted-foreground">Use this for a file that&apos;s already shortlisted.</span></>
+          )}
+        </div>
+        {props.rules.enabled ? (
+          <label className="flex items-center gap-2 text-sm font-medium">
+            <input type="checkbox" className="size-4 accent-[#1f4d36]" checked={props.applyRules} onChange={(e) => props.onApplyRules(e.target.checked)} />
+            Apply to this file
+          </label>
+        ) : (
+          <span className="text-xs text-muted-foreground">Turned off in Settings → Shortlisting</span>
+        )}
+      </div>
+
       {/* Summary cards */}
       <div className="grid grid-cols-2 gap-3 sm:grid-cols-4 xl:grid-cols-8">
         <Stat label="Total rows" value={plan.counts.total} icon={Users} />
         <Stat label="ZBM rows" value={plan.counts.zbm} />
         <Stat label="HOS rows" value={plan.counts.hos} />
         <Stat label="New candidates" value={plan.newRows.length} tone="positive" icon={CheckCircle2} />
+        {props.applyRules && <Stat label="Not shortlisted" value={plan.counts.notShortlisted} tone={plan.counts.notShortlisted ? "warning" : undefined} icon={Filter} />}
         <Stat label={plan.completeRows.length ? `Duplicates skipped · ${plan.completeRows.length} added-from-file completed` : "Duplicates skipped"} value={plan.exactRows.length + plan.completeRows.length} icon={Copy} />
         <Stat label="Possible duplicates" value={plan.possibleRows.length} tone={plan.possibleRows.length ? "warning" : undefined} icon={HelpCircle} />
         <Stat label="Unassigned role" value={plan.unassignedRows.length} tone={plan.unassignedRows.length ? "warning" : undefined} icon={AlertTriangle} />
@@ -53,6 +82,7 @@ export function UploadPreview(props: UploadPreviewProps) {
       <Tabs defaultValue={needsAttention}>
         <TabsList>
           <TabsTrigger value="new">New <Count n={plan.newRows.length} /></TabsTrigger>
+          {props.applyRules && <TabsTrigger value="notshortlisted">Not shortlisted <Count n={plan.counts.notShortlisted} warn /></TabsTrigger>}
           <TabsTrigger value="possible">Possible duplicates <Count n={plan.possibleRows.length} warn /></TabsTrigger>
           <TabsTrigger value="unassigned">Unassigned <Count n={plan.unassignedRows.length} warn /></TabsTrigger>
           <TabsTrigger value="exact">Duplicates skipped <Count n={plan.exactRows.length} /></TabsTrigger>
@@ -64,6 +94,26 @@ export function UploadPreview(props: UploadPreviewProps) {
         <TabsContent value="new">
           <Explain>These candidates are new and will be added to <b>Shortlisted</b>.</Explain>
           <CandidateList rows={plan.newRows} />
+        </TabsContent>
+
+        <TabsContent value="notshortlisted">
+          <Explain>
+            Turned away by the shortlisting rules, so <b>not imported</b>. Reasons by count:{" "}
+            {Object.entries(
+              plan.notShortlistedRows.reduce<Record<string, number>>((m, r) => {
+                for (const x of r.notShortlisted ?? []) {
+                  const k = x.startsWith("Salary ") && x !== "Salary not given" ? "Salary below the minimum" : x.startsWith("Delhi NCR") ? "Delhi NCR" : x;
+                  m[k] = (m[k] ?? 0) + 1;
+                }
+                return m;
+              }, {}),
+            )
+              .sort((a, b) => b[1] - a[1])
+              .map(([k, n]) => `${k} ${n}`)
+              .join(" · ") || "none"}
+            . Saved in Upload History with each reason.
+          </Explain>
+          <NotShortlistedList rows={plan.notShortlistedRows} />
         </TabsContent>
 
         <TabsContent value="possible">
@@ -366,6 +416,50 @@ function CompleteList({ rows }: { rows: PlannedRow[] }) {
         ))}
       </TableBody>
     </Table>
+  );
+}
+
+function NotShortlistedList({ rows }: { rows: PlannedRow[] }) {
+  if (!rows.length) return <Empty show>Everyone meets the shortlisting rules.</Empty>;
+  return (
+    <>
+    {rows.length > PREVIEW_LIMIT && <p className="mb-2 text-xs text-muted-foreground">First {PREVIEW_LIMIT} of {rows.length} shown; all are saved in Upload History.</p>}
+    <Table>
+      <TableHeader>
+        <TableRow>
+          <TableHead>Row</TableHead>
+          <TableHead>Role</TableHead>
+          <TableHead>Name</TableHead>
+          <TableHead>Location</TableHead>
+          <TableHead className="text-right">Salary (L)</TableHead>
+          <TableHead>Experience</TableHead>
+          <TableHead>Why not shortlisted</TableHead>
+        </TableRow>
+      </TableHeader>
+      <TableBody>
+        {rows.slice(0, PREVIEW_LIMIT).map((r) => {
+          const c = r.parsed.candidate;
+          return (
+            <TableRow key={r.parsed.rowNumber}>
+              <TableCell className="text-muted-foreground">{r.parsed.rowNumber}</TableCell>
+              <TableCell><RoleBadge role={r.role} /></TableCell>
+              <TableCell>{c.name}</TableCell>
+              <TableCell>{c.current_location ?? "—"}</TableCell>
+              <TableCell className="text-right tabular-nums">{c.salary_lakhs ?? "—"}</TableCell>
+              <TableCell>{c.total_exp_text ?? "—"}</TableCell>
+              <TableCell>
+                <div className="flex flex-wrap gap-1">
+                  {(r.notShortlisted ?? []).map((x) => (
+                    <span key={x} className="rounded-full bg-amber-100 px-2 py-0.5 text-[11px] font-medium text-amber-800">{x}</span>
+                  ))}
+                </div>
+              </TableCell>
+            </TableRow>
+          );
+        })}
+      </TableBody>
+    </Table>
+    </>
   );
 }
 

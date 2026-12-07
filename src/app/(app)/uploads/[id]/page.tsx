@@ -60,12 +60,18 @@ export default async function UploadDetailPage({
   const warnings = (upload.warnings ?? []) as NoteRecord[];
   const totalPages = Math.max(1, Math.ceil((count ?? 0) / PAGE_SIZE));
 
+  // Shortlisting (Kaner): who the rules turned away, with reasons.
+  const shortlistRules: string | null = upload.summary?.shortlist_rules ?? null;
+  const notShortlisted: { row: number; name: string; role: string; location: string | null; salary_lakhs: number | null; experience: string | null; reasons: string[] }[] =
+    upload.summary?.not_shortlisted ?? [];
   const stats: [string, number | string, string?][] = [
+
     ["Total rows", upload.total_rows],
     ["ZBM rows", upload.zbm_rows],
     ["HOS rows", upload.hos_rows],
     ["New added", upload.new_added, "text-emerald-700"],
     ["Duplicates skipped", upload.duplicates_skipped],
+    ...(notShortlisted.length || shortlistRules ? ([["Not shortlisted", notShortlisted.length, notShortlisted.length ? "text-amber-700" : undefined]] as [string, number, string?][]) : []),
     ["Possible duplicates", `${upload.flagged_count} (${upload.flagged_added} added)`],
     ["Unassigned role", upload.unassigned_count],
     ["Errors", upload.error_count, upload.error_count ? "text-red-700" : undefined],
@@ -115,6 +121,7 @@ export default async function UploadDetailPage({
       <Tabs defaultValue="added">
         <TabsList>
           <TabsTrigger value="added">Candidates added ({count ?? 0})</TabsTrigger>
+          {(notShortlisted.length > 0 || shortlistRules) && <TabsTrigger value="notshortlisted">Not shortlisted ({notShortlisted.length})</TabsTrigger>}
           <TabsTrigger value="flagged">Possible duplicates ({flagged.length})</TabsTrigger>
           <TabsTrigger value="unassigned">Unassigned ({unassigned.length})</TabsTrigger>
           <TabsTrigger value="errors">Errors ({errors.length})</TabsTrigger>
@@ -212,6 +219,43 @@ export default async function UploadDetailPage({
               u.decision === "skip" ? <Badge>Skipped</Badge> : <Badge color="#059669">Assigned to {u.decision}</Badge>,
             ])}
           />
+        </TabsContent>
+
+        <TabsContent value="notshortlisted">
+          <p className="mb-3 text-sm text-muted-foreground">
+            Not imported: they didn&apos;t meet the shortlisting rules{shortlistRules ? ` (${shortlistRules})` : ""}.
+          </p>
+          <div className="glass overflow-x-auto rounded-2xl">
+            <Table>
+              <TableHeader>
+                <TableRow>
+                  <TableHead>Row</TableHead>
+                  <TableHead>Role</TableHead>
+                  <TableHead>Name</TableHead>
+                  <TableHead>Location</TableHead>
+                  <TableHead className="text-right">Salary (L)</TableHead>
+                  <TableHead>Experience</TableHead>
+                  <TableHead>Why not shortlisted</TableHead>
+                </TableRow>
+              </TableHeader>
+              <TableBody>
+                {notShortlisted.map((r) => (
+                  <TableRow key={r.row}>
+                    <TableCell className="text-muted-foreground">{r.row}</TableCell>
+                    <TableCell>{r.role}</TableCell>
+                    <TableCell>{r.name}</TableCell>
+                    <TableCell>{r.location ?? "—"}</TableCell>
+                    <TableCell className="text-right tabular-nums">{r.salary_lakhs ?? "—"}</TableCell>
+                    <TableCell>{r.experience ?? "—"}</TableCell>
+                    <TableCell className="text-amber-700">{r.reasons.join(" · ")}</TableCell>
+                  </TableRow>
+                ))}
+                {!notShortlisted.length && (
+                  <TableRow><TableCell colSpan={7} className="text-muted-foreground">Everyone met the rules.</TableCell></TableRow>
+                )}
+              </TableBody>
+            </Table>
+          </div>
         </TabsContent>
 
         <TabsContent value="errors">
