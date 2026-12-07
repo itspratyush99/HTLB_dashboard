@@ -1,7 +1,7 @@
 /**
  * Every update of the HTLB Candidate Tracker is named after a flower, in alphabetical order
  * (the way Android used sweets: Lollipop, KitKat…). Add the next release at the top.
- * Next names: Kaner, Lotus, Marigold, Neelkamal, Orchid, Parijat, Rose, Sunflower, Tulip…
+ * Next names: Lotus, Marigold, Neelkamal, Orchid, Parijat, Rose, Sunflower, Tulip…
  */
 export interface Release {
   name: string;
@@ -10,6 +10,15 @@ export interface Release {
 }
 
 export const RELEASES: Release[] = [
+  {
+    name: "Kaner",
+    date: "2026-12-07",
+    highlights: [
+      "Naukri upload shortlists automatically: HOS at least 24 LPA, ZBM at least 4 LPA, not from Delhi NCR, no freshers",
+      "Only shortlisted people are imported; the preview and Upload History show how many weren't, who, and why",
+      "Rules editable in Settings → Shortlisting; switch them off for a file that's already shortlisted",
+    ],
+  },
   {
     name: "Jasmine",
     date: "2026-12-01",

@@ -8,6 +8,7 @@ import type { SupabaseClient } from "@supabase/supabase-js";
 import type { ExistingCandidate } from "./dedupe";
 import { DEFAULT_ROLE_KEYWORDS, type RoleKeyword } from "./roles";
 import type { CandidateInput, Role, RowError, ScreeningQuestion } from "./types";
+import { readShortlistRules, type ShortlistRules } from "./shortlist";
 
 export const INSERT_BATCH_SIZE = 500;
 const LOOKUP_CHUNK = 1000;
@@ -16,6 +17,12 @@ export async function fetchRoleRules(supabase: SupabaseClient): Promise<RoleKeyw
   const { data, error } = await supabase.from("role_keywords").select("role, keyword, whole_word");
   if (error) throw new Error(`Couldn't load role keywords: ${error.message}`);
   return data && data.length ? (data as RoleKeyword[]) : DEFAULT_ROLE_KEYWORDS;
+}
+
+/** Shortlisting rules from Settings (defaults when not saved yet). */
+export async function fetchShortlistRules(supabase: SupabaseClient): Promise<ShortlistRules> {
+  const { data } = await supabase.from("app_settings").select("value").eq("key", "shortlist_rules").maybeSingle();
+  return readShortlistRules(data?.value);
 }
 
 export async function fetchExistingMatches(
@@ -81,6 +88,18 @@ export interface ImportRequest {
   unassigned: UnassignedRecord[];
   errors: RowError[];
   warnings: NoteRecord[];
+  /** Shortlisting: the rules used (null = off) and everyone they turned away. */
+  shortlist: { rules: string | null; notShortlisted: NotShortlistedRecord[] };
+}
+
+export interface NotShortlistedRecord {
+  row: number;
+  name: string;
+  role: Role;
+  location: string | null;
+  salary_lakhs: number | null;
+  experience: string | null;
+  reasons: string[];
 }
 
 export interface ImportResult {
@@ -168,7 +187,12 @@ export async function runImport(
       status: failed ? "failed" : "completed",
       new_added: inserted,
       failure_message: failed,
-      summary: { completed: req.complete.map((c) => ({ id: c.id, row: c.row, name: c.candidate.name, role: c.candidate.role, phone: c.candidate.primary_phone, stage: c.stage })) },
+      summary: {
+        completed: req.complete.map((c) => ({ id: c.id, row: c.row, name: c.candidate.name, role: c.candidate.role, phone: c.candidate.primary_phone, stage: c.stage })),
+        shortlist_rules: req.shortlist.rules,
+        not_shortlisted_count: req.shortlist.notShortlisted.length,
+        not_shortlisted: req.shortlist.notShortlisted,
+      },
     })
     .eq("id", upload.id);
 
@@ -184,6 +208,7 @@ export async function runImport(
       hos_added: insertedByRole.HOS,
       duplicates_skipped: req.counts.duplicates_skipped,
       completed,
+      not_shortlisted: req.shortlist.notShortlisted.length,
       flagged_added: req.counts.flagged_added,
       flagged_skipped: req.counts.flagged_skipped,
       errors: req.errors.length,

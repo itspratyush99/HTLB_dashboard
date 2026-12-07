@@ -246,3 +246,44 @@ describe("upload plan", () => {
     expect(req.unassigned).toEqual([{ row: 5, name: "Meera Shah", job_title: "Regional Sales Lead", decision: "ZBM" }]);
   });
 });
+
+import { DEFAULT_SHORTLIST_RULES } from "./shortlist";
+
+describe("upload plan with shortlisting", () => {
+  const csv =
+    "Job Title,Name,Email ID,Phone Number,Current Location,Total Experience,Annual Salary\n" +
+    "Head of States,Hos Good,h1@x.com,9000000001,Mumbai,12 Year(s) 0 Month(s),Rs 30 Lakhs\n" +
+    "Head of States,Hos Low,h2@x.com,9000000002,Pune,12 Year(s) 0 Month(s),Rs 18 Lakhs\n" +
+    "Head of States,Hos Ncr,h3@x.com,9000000003,Gurgaon/Gurugram,15 Year(s) 0 Month(s),Rs 40 Lakhs\n" +
+    "Zonal Business Manager,Zbm Good,z1@x.com,9000000004,Indore,3 Year(s) 2 Month(s),Rs 4.5 Lakhs\n" +
+    "Zonal Business Manager,Zbm Fresher,z2@x.com,9000000005,Jaipur,Fresher,Rs 5 Lakhs\n" +
+    "Zonal Business Manager,Zbm Noida Low,z3@x.com,9000000006,Noida,2 Year(s) 0 Month(s),Rs 3 Lakhs\n" +
+    "Zonal Business Manager,Zbm Dup But Low,dup@x.com,9876543210,Surat,2 Year(s) 0 Month(s),Rs 2 Lakhs\n";
+  const parse = parseNaukriRows(readSheet(new TextEncoder().encode(csv).buffer as ArrayBuffer, "x.csv"), DEFAULT_ROLE_KEYWORDS);
+  const existing: ExistingCandidate[] = [
+    { id: "a", role: "ZBM", name: "Zbm Dup But Low", name_norm: "zbm dup but low", email_norm: "dup@x.com", primary_phone: "9876543210", stage_name: "Shortlisted", created_at: "2026-11-01T00:00:00Z" },
+  ];
+
+  it("imports only shortlisted people and lists the rest with reasons", () => {
+    const plan = buildPlan(parse, existing, {}, {}, DEFAULT_SHORTLIST_RULES);
+    expect(plan.toImport.map((r) => r.parsed.candidate.name)).toEqual(["Hos Good", "Zbm Good"]);
+    expect(plan.notShortlistedRows.map((r) => [r.parsed.candidate.name, r.notShortlisted])).toEqual([
+      ["Hos Low", ["Salary 18 LPA (below 24 LPA)"]],
+      ["Hos Ncr", ["Delhi NCR (Gurugram)"]],
+      ["Zbm Fresher", ["Fresher"]],
+      ["Zbm Noida Low", ["Salary 3 LPA (below 4 LPA)", "Delhi NCR (Noida)"]],
+      ["Zbm Dup But Low", ["Salary 2 LPA (below 4 LPA)"]],
+    ]);
+    expect(plan.exactRows).toHaveLength(0); // not-shortlisted rows aren't duplicate-checked
+    expect(plan.counts).toMatchObject({ notShortlisted: 5, notShortlistedZbm: 3, notShortlistedHos: 2 });
+    const req = toImportRequest(plan, parse, { name: "x.csv", size: 1 }, {}, "rules");
+    expect(req.candidates).toHaveLength(2);
+    expect(req.shortlist.notShortlisted[0]).toMatchObject({ row: 3, name: "Hos Low", role: "HOS", location: "Pune", salary_lakhs: 18 });
+  });
+  it("without rules everyone goes through, as before", () => {
+    const plan = buildPlan(parse, existing, {}, {});
+    expect(plan.notShortlistedRows).toHaveLength(0);
+    expect(plan.toImport).toHaveLength(6);
+    expect(plan.exactRows).toHaveLength(1);
+  });
+});

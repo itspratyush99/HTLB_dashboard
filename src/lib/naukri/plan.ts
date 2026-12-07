@@ -6,6 +6,7 @@
 import { classifyRows, type Classification, type ExistingCandidate } from "./dedupe";
 import type { FlaggedRecord, ImportRequest, NoteRecord, UnassignedRecord } from "./import";
 import type { ParseResult, ParsedRow, Role } from "./types";
+import { shortlistReasons, type ShortlistRules } from "./shortlist";
 
 export type RoleDecision = Role | "skip";
 export type FlagDecision = "skip" | "add";
@@ -13,7 +14,8 @@ export type FlagDecision = "skip" | "add";
 export interface PlannedRow {
   parsed: ParsedRow;
   role: Role | null; // detected role, or the user's choice for an unassigned row; null = skipped
-  classification: Classification | null; // null when the row has no role
+  classification: Classification | null; // null when the row has no role (or isn't shortlisted)
+  notShortlisted?: string[]; // reasons, when the shortlisting rules turn the row away
 }
 
 export interface Plan {
@@ -23,6 +25,7 @@ export interface Plan {
   possibleRows: PlannedRow[];
   completeRows: PlannedRow[]; // fill in details of people added from a test file
   unassignedRows: PlannedRow[]; // role could not be detected (whatever the user chose)
+  notShortlistedRows: PlannedRow[]; // turned away by the shortlisting rules: never imported
   toImport: PlannedRow[];
   counts: {
     total: number;
@@ -34,6 +37,9 @@ export interface Plan {
     possibleAdd: number;
     possibleSkip: number;
     unassignedSkipped: number;
+    notShortlisted: number;
+    notShortlistedZbm: number;
+    notShortlistedHos: number;
   };
 }
 
@@ -42,13 +48,17 @@ export function buildPlan(
   existing: ExistingCandidate[],
   roleDecisions: Record<number, RoleDecision>,
   flagDecisions: Record<number, FlagDecision>,
+  rules: ShortlistRules | null = null, // null = no shortlisting (import everyone, as before)
 ): Plan {
   const withRole = parse.rows.map((parsed) => {
     const chosen = parsed.candidate.role ?? roleDecisions[parsed.rowNumber] ?? "skip";
-    return { parsed, role: chosen === "skip" ? null : chosen };
+    const role = chosen === "skip" ? null : chosen;
+    const reasons = role && rules ? shortlistReasons(parsed.candidate, role, rules) : [];
+    return { parsed, role, notShortlisted: reasons.length ? reasons : undefined };
   });
 
-  const assigned = withRole.filter((r) => r.role !== null);
+  // Only shortlisted rows go on to the duplicate check and the import.
+  const assigned = withRole.filter((r) => r.role !== null && !r.notShortlisted);
   const classifications = classifyRows(
     assigned.map(({ parsed, role }) => ({
       role: role!,
@@ -68,6 +78,7 @@ export function buildPlan(
   const possibleRows = rows.filter((r) => r.classification?.kind === "possible");
   const completeRows = rows.filter((r) => r.classification?.kind === "complete");
   const unassignedRows = rows.filter((r) => r.parsed.candidate.role === null);
+  const notShortlistedRows = rows.filter((r) => r.notShortlisted);
   const decision = (r: PlannedRow) => flagDecisions[r.parsed.rowNumber] ?? "skip";
   const toImport = [...newRows, ...possibleRows.filter((r) => decision(r) === "add")].sort(
     (a, b) => a.parsed.rowNumber - b.parsed.rowNumber,
@@ -80,6 +91,7 @@ export function buildPlan(
     possibleRows,
     completeRows,
     unassignedRows,
+    notShortlistedRows,
     toImport,
     counts: {
       total: parse.totalRows,
@@ -91,6 +103,9 @@ export function buildPlan(
       possibleAdd: possibleRows.filter((r) => decision(r) === "add").length,
       possibleSkip: possibleRows.filter((r) => decision(r) === "skip").length,
       unassignedSkipped: unassignedRows.filter((r) => r.role === null).length,
+      notShortlisted: notShortlistedRows.length,
+      notShortlistedZbm: notShortlistedRows.filter((r) => r.role === "ZBM").length,
+      notShortlistedHos: notShortlistedRows.filter((r) => r.role === "HOS").length,
     },
   };
 }
@@ -100,6 +115,7 @@ export function toImportRequest(
   parse: ParseResult,
   file: { name: string; size: number },
   flagDecisions: Record<number, FlagDecision>,
+  rulesText: string | null = null, // what the shortlisting rules were (null = off)
 ): ImportRequest {
   const flagged: FlaggedRecord[] = plan.possibleRows.map((r) => {
     const c = r.parsed.candidate;
@@ -153,5 +169,17 @@ export function toImportRequest(
     unassigned,
     errors: parse.errors,
     warnings,
+    shortlist: {
+      rules: rulesText,
+      notShortlisted: plan.notShortlistedRows.map((r) => ({
+        row: r.parsed.rowNumber,
+        name: r.parsed.candidate.name,
+        role: r.role!,
+        location: r.parsed.candidate.current_location,
+        salary_lakhs: r.parsed.candidate.salary_lakhs,
+        experience: r.parsed.candidate.total_exp_text,
+        reasons: r.notShortlisted ?? [],
+      })),
+    },
   };
 }

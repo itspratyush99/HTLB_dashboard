@@ -147,6 +147,19 @@ Whenever you receive a new version:
 2. Set up sending once: see [Mail setup](#mail-setup) below.
 3. Merge the change on GitHub.
 
+### Kaner: automatic shortlisting on Naukri upload (no SQL)
+Merge the change on GitHub; nothing to run in Supabase.
+
+Upload the **full** Naukri export: only shortlisted people are imported. The preview shows **Not shortlisted: N** (with ZBM / HOS split) and a tab listing each person with the reason; Upload History keeps the count (new column) and the list, and the Activity Log mentions it.
+
+Default rules (**Settings → Shortlisting**, editable):
+- **HOS:** annual salary at least **24 LPA**. **ZBM:** at least **4 LPA**. Below = not shortlisted.
+- **Not from Delhi NCR** (current location): Delhi and its localities, Gurugram/Gurgaon, Noida/Greater Noida, Ghaziabad, Faridabad, Manesar, Sonipat, Bahadurgarh… and the other official NCR districts (Haryana: Panipat, Rohtak, Rewari, Jhajjar, Palwal, Nuh, Bhiwani, Charkhi Dadri, Mahendragarh, Jind, Karnal; UP: Meerut, Hapur, Bulandshahr, Baghpat, Muzaffarnagar, Shamli; Rajasthan: Alwar, Bhiwadi, Neemrana, Bharatpur). Edit the list to narrow or widen it.
+- **No freshers** (Naukri experience "Fresher" or 0 years 0 months).
+- **No salary in the file** → not shortlisted (can be changed to "shortlisted anyway").
+
+Each upload has **Apply to this file** (on by default): untick it for a file that's already shortlisted, and everyone is imported as before. Duplicates are checked only among shortlisted people.
+
 ### Jasmine: dark mode that follows the sun (no SQL)
 Merge the change on GitHub; nothing to run in Supabase.
 
@@ -159,7 +172,7 @@ Merge the change on GitHub; nothing to run in Supabase.
 ### Iris: several Naukri files + Global search (no SQL)
 Merge the change on GitHub; nothing to run in Supabase.
 
-**Release names.** Every update is named after a flower, A to Z: Aster, Begonia, Camellia, Daffodil, Edelweiss, Freesia, Gardenia, Hibiscus, Iris, **Jasmine** (dark mode); next Kaner, Lotus, Marigold… The list is in `src/lib/releases.ts` and in the app under your profile menu → **What's new**. Add the next release at the top of that file.
+**Release names.** Every update is named after a flower, A to Z: Aster, Begonia, Camellia, Daffodil, Edelweiss, Freesia, Gardenia, Hibiscus, Iris, Jasmine, **Kaner** (shortlisting); next Lotus, Marigold, Neelkamal… The list is in `src/lib/releases.ts` and in the app under your profile menu → **What's new**. Add the next release at the top of that file.
 
 **Several Naukri files at once.** On **Upload Naukri file**, choose or drop several exports together. They're combined into one preview (the file list shows which rows came from which file), so someone in two files is caught as a duplicate, and they're imported as one Upload History entry ("2 files: …").
 
