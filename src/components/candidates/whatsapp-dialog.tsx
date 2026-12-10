@@ -6,7 +6,7 @@ import { AlertTriangle, CheckCircle2, Loader2, MessageCircle, RotateCcw, Send, X
 import { toast } from "sonner";
 import { createClient } from "@/lib/supabase/client";
 import type { ShortlistTag } from "@/lib/candidates/types";
-import { CAMPAIGNS_KEY, campaignForTag, fillParams, planSend, readCampaigns, usableCampaigns, type WhatsAppCampaign } from "@/lib/whatsapp/campaigns";
+import { CAMPAIGNS_KEY, campaignFitsRole, campaignForTag, fillParams, planSend, readCampaigns, usableCampaigns, type WhatsAppCampaign } from "@/lib/whatsapp/campaigns";
 import { sendWhatsApp, whatsAppSetup, type SendOutcome } from "@/app/(app)/whatsapp/actions";
 import { nextTag } from "./tag-dialog";
 import { Button } from "@/components/ui/button";
@@ -15,7 +15,9 @@ import { cn } from "@/lib/utils";
 
 type Person = { id: string; role: string; name: string; primary_phone: string | null; stage_id: number; stage_name: string; interviewer_name: string | null; tag_id: number | null; tag_name: string | null };
 type Loaded = { people: Person[]; campaigns: WhatsAppCampaign[]; keySet: boolean };
-type Done = { results: SendOutcome[]; moved: { from: string; to: string; count: number } | null; moveError?: string };
+type Done = { results: SendOutcome[]; moved: { role: string; from: string; to: string; count: number }[]; moveError?: string };
+
+const ROLES = ["ZBM", "HOS"] as const;
 
 const CHUNK = 25;
 
@@ -43,7 +45,8 @@ export function WhatsAppDialog({
   const supabase = useMemo(() => createClient(), []);
   const [loaded, setLoaded] = useState<Loaded | null>(null);
   const [loadError, setLoadError] = useState<string | null>(null);
-  const [campaignId, setCampaignId] = useState<string>("");
+  /** The campaign chosen for each role in the selection ("" = don't send to that role). */
+  const [campaignByRole, setCampaignByRole] = useState<Record<string, string>>({});
   const [progress, setProgress] = useState<{ done: number; total: number } | null>(null);
   const [done, setDone] = useState<Done | null>(null);
   const [ids, setIds] = useState<string[]>([]);
@@ -69,11 +72,19 @@ export function WhatsAppDialog({
       const list = (people.data ?? []) as Person[];
       const campaigns = usableCampaigns(readCampaigns(settings.data?.value));
       setLoaded({ people: list, campaigns, keySet: setup.keySet });
-      // Pick the campaign for the selection's tag group (when everyone is in Shortlisted with the same tag).
-      const groups = new Set(list.map((p) => (p.stage_id === shortlistedStageId ? (p.tag_name ?? "No tag") : `stage:${p.stage_id}`)));
-      const only = groups.size === 1 ? [...groups][0] : undefined;
-      const match = only && !only.startsWith("stage:") ? campaignForTag(campaigns, only) : undefined;
-      setCampaignId(match?.id ?? (campaigns.length === 1 ? campaigns[0].id : ""));
+      // For each role, pick the campaign linked to the selection's tag group (when that role's people are all
+      // in Shortlisted with the same tag), or the only campaign that fits the role.
+      const pick: Record<string, string> = {};
+      for (const role of ROLES) {
+        const mine = list.filter((p) => p.role === role);
+        if (!mine.length) continue;
+        const groups = new Set(mine.map((p) => (p.stage_id === shortlistedStageId ? (p.tag_name ?? "No tag") : `stage:${p.stage_id}`)));
+        const only = groups.size === 1 ? [...groups][0] : undefined;
+        const fitting = campaigns.filter((c) => campaignFitsRole(c, role));
+        const match = only && !only.startsWith("stage:") ? campaignForTag(campaigns, only, role) : undefined;
+        pick[role] = match?.id ?? (fitting.length === 1 ? fitting[0].id : "");
+      }
+      setCampaignByRole(pick);
     });
     return () => {
       cancelled = true;
@@ -84,48 +95,58 @@ export function WhatsAppDialog({
 
   const people = useMemo(() => (loaded ? loaded.people.filter((p) => ids.includes(p.id)) : []), [loaded, ids]);
   const plan = useMemo(() => planSend(people), [people]);
-  const campaign = loaded?.campaigns.find((c) => c.id === campaignId);
+  const rolesHere = ROLES.filter((r) => people.some((p) => p.role === r));
 
-  // Who moves tag afterwards: Shortlisted people whose tag is the campaign's linked tag.
-  const fromTag = campaign?.forTag ?? null;
-  const fromTagId = fromTag === "No tag" ? null : (tags.find((t) => t.name === fromTag)?.id ?? undefined);
-  const toTag = fromTag && fromTagId !== undefined ? nextTag(tags, fromTagId) : null;
-  const movable = new Set(
-    plan.send.filter((p) => toTag && p.stage_id === shortlistedStageId && (p.tag_name ?? "No tag") === fromTag).map((p) => p.id),
-  );
-  const notMoving = plan.send.length - movable.size;
-  const example = plan.send[0];
+  /** One group per role: its campaign, who gets it, and who moves tag afterwards. */
+  const groups = rolesHere.map((role) => {
+    const campaign = loaded?.campaigns.find((c) => c.id === campaignByRole[role] && campaignFitsRole(c, role));
+    const send = plan.send.filter((p) => p.role === role);
+    const fromTag = campaign?.forTag ?? null;
+    const fromTagId = fromTag === "No tag" ? null : (tags.find((t) => t.name === fromTag)?.id ?? undefined);
+    const toTag = fromTag && fromTagId !== undefined ? nextTag(tags, fromTagId) : null;
+    const movable = new Set(send.filter((p) => toTag && p.stage_id === shortlistedStageId && (p.tag_name ?? "No tag") === fromTag).map((p) => p.id));
+    return { role, campaign, send, fromTag, toTag, movable, options: (loaded?.campaigns ?? []).filter((c) => campaignFitsRole(c, role)) };
+  });
+  const sending_ = groups.filter((g) => g.campaign);
+  const toSend = sending_.reduce((n, g) => n + g.send.length, 0);
 
   async function send() {
-    if (!campaign || busy.current) return;
+    if (!toSend || busy.current) return;
     busy.current = true;
     const batchId = crypto.randomUUID();
-    const queue = plan.send.map((p) => p.id);
     const results: SendOutcome[] = plan.skipped.map((s) => ({ id: s.id, ok: false, error: s.reason === "invalid phone" ? `No valid mobile (${s.detail})` : `Duplicate mobile (${s.detail})` }));
-    setProgress({ done: 0, total: queue.length });
+    for (const g of groups) if (!g.campaign) g.send.forEach((p) => results.push({ id: p.id, ok: false, error: `Not sent: no campaign chosen for ${g.role}` }));
+    setProgress({ done: 0, total: toSend });
     let stopped: string | null = null;
-    for (let i = 0; i < queue.length; i += CHUNK) {
-      const part = queue.slice(i, i + CHUNK);
-      const r = await sendWhatsApp({ ids: part, campaignId: campaign.id, batchId }).catch((e: unknown) => ({ ok: false as const, error: e instanceof Error ? e.message : String(e) }));
-      if (!r.ok) {
-        stopped = r.error;
-        part.forEach((id) => results.push({ id, ok: false, error: r.error }));
-        // If the whole call failed (key refused, network), don't try the rest: mark them unsent.
-        queue.slice(i + CHUNK).forEach((id) => results.push({ id, ok: false, error: "Not sent (stopped after an error)" }));
-        break;
-      }
-      results.push(...r.results);
-      setProgress({ done: Math.min(i + CHUNK, queue.length), total: queue.length });
-    }
-
-    // Move the accepted ones on to the next tag.
-    const accepted = results.filter((r) => r.ok && movable.has(r.id)).map((r) => r.id);
-    let moved: Done["moved"] = null;
+    let done = 0;
+    const moved: Done["moved"] = [];
     let moveError: string | undefined;
-    if (accepted.length && toTag) {
-      const { data, error } = await supabase.rpc("set_shortlist_tag", { p_ids: accepted, p_tag_id: toTag.id });
-      if (error) moveError = error.message;
-      else moved = { from: fromTag!, to: toTag.name, count: (data as { changed: number }).changed };
+    for (const g of sending_) {
+      const queue = g.send.map((p) => p.id);
+      const mine: SendOutcome[] = [];
+      for (let i = 0; i < queue.length; i += CHUNK) {
+        const part = queue.slice(i, i + CHUNK);
+        if (stopped) {
+          part.forEach((id) => mine.push({ id, ok: false, error: "Not sent (stopped after an error)" }));
+          continue;
+        }
+        const r = await sendWhatsApp({ ids: part, campaignId: g.campaign!.id, batchId }).catch((e: unknown) => ({ ok: false as const, error: e instanceof Error ? e.message : String(e) }));
+        if (!r.ok) {
+          // The whole call failed (key refused, network): don't try the rest, mark them unsent.
+          stopped = r.error;
+          part.forEach((id) => mine.push({ id, ok: false, error: r.error }));
+        } else mine.push(...r.results);
+        done += part.length;
+        setProgress({ done, total: toSend });
+      }
+      results.push(...mine);
+      // Move this role's accepted ones on to the next tag.
+      const accepted = mine.filter((r) => r.ok && g.movable.has(r.id)).map((r) => r.id);
+      if (accepted.length && g.toTag) {
+        const { data, error } = await supabase.rpc("set_shortlist_tag", { p_ids: accepted, p_tag_id: g.toTag.id });
+        if (error) moveError = error.message;
+        else moved.push({ role: g.role, from: g.fromTag!, to: g.toTag.name, count: (data as { changed: number }).changed });
+      }
     }
     const sentCount = results.filter((r) => r.ok).length;
     if (stopped) toast.error("Sending stopped", { description: stopped });
@@ -146,6 +167,7 @@ export function WhatsAppDialog({
   const failed = done?.results.filter((r) => !r.ok) ?? [];
   const nameOf = (id: string) => loaded?.people.find((p) => p.id === id)?.name ?? "Candidate";
   const retryable = failed.filter((r) => !/^No valid mobile|^Duplicate mobile/.test(r.error ?? ""));
+  const example = (g: (typeof groups)[number]) => g.send[0];
 
   return (
     <Dialog open={open} onOpenChange={(o) => !sending && onOpenChange(o)}>
@@ -155,7 +177,7 @@ export function WhatsAppDialog({
             <MessageCircle className="size-5 text-emerald-600" /> Send on WhatsApp
           </DialogTitle>
           <DialogDescription>
-            {ids.length.toLocaleString("en-IN")} selected candidate{ids.length === 1 ? "" : "s"}. Sent through your AI Sensy API campaign; delivery, read and replies show up here afterwards.
+            {ids.length.toLocaleString("en-IN")} selected candidate{ids.length === 1 ? "" : "s"}. Sent through your AI Sensy API campaign. Every send is saved on the WhatsApp page and in each candidate&apos;s history.
           </DialogDescription>
         </DialogHeader>
 
@@ -179,43 +201,59 @@ export function WhatsAppDialog({
 
         {loaded && loaded.keySet && loaded.campaigns.length > 0 && !done && (
           <>
-            <label className="grid gap-1.5 text-sm">
-              <span className="font-medium">Campaign</span>
-              <select
-                className="h-9 w-full rounded-lg border border-black/10 bg-white/80 px-2 text-sm"
-                value={campaignId}
-                disabled={sending}
-                onChange={(e) => setCampaignId(e.target.value)}
-              >
-                <option value="">Choose…</option>
-                {loaded.campaigns.map((c) => (
-                  <option key={c.id} value={c.id}>
-                    {c.label} ({c.campaign}){c.forTag ? ` · for ${c.forTag}` : ""}
-                  </option>
-                ))}
-              </select>
-            </label>
+            {groups.map((g) => (
+              <div key={g.role} className="space-y-2">
+                <label className="grid gap-1.5 text-sm">
+                  <span className="font-medium">
+                    {rolesHere.length > 1 ? `${g.role}: campaign` : "Campaign"}{" "}
+                    <span className="font-normal text-muted-foreground">
+                      ({g.send.length} {g.role} candidate{g.send.length === 1 ? "" : "s"})
+                    </span>
+                  </span>
+                  <select
+                    className="h-9 w-full rounded-lg border border-black/10 bg-white/80 px-2 text-sm"
+                    value={campaignByRole[g.role] ?? ""}
+                    disabled={sending}
+                    onChange={(e) => setCampaignByRole((m) => ({ ...m, [g.role]: e.target.value }))}
+                  >
+                    <option value="">{rolesHere.length > 1 ? `Don't send to ${g.role}` : "Choose…"}</option>
+                    {g.options.map((c) => (
+                      <option key={c.id} value={c.id}>
+                        {c.label} ({c.campaign}){c.forTag ? ` · for ${c.forTag}` : ""}
+                      </option>
+                    ))}
+                  </select>
+                  {g.options.length === 0 && <span className="text-xs text-amber-700">No campaign is set up for {g.role} yet (Settings → WhatsApp).</span>}
+                </label>
 
-            {campaign && (
-              <div className="space-y-2 rounded-md border bg-muted/40 p-3 text-sm">
-                <p>
-                  <b className="text-emerald-700">{plan.send.length}</b> will get <b>{campaign.label}</b>
-                  {plan.skipped.length > 0 && <span className="text-muted-foreground"> · {plan.skipped.length} skipped (no valid or duplicate mobile)</span>}
-                </p>
-                {example && campaign.params.length > 0 && (
-                  <p className="text-xs text-muted-foreground">
-                    Example for {example.name}: {fillParams(campaign.params, example).map((v, i) => <span key={i}>{i > 0 && ", "}{`{{${i + 1}}}`} = <b className="text-foreground">{v}</b></span>)}
-                  </p>
+                {g.campaign && (
+                  <div className="space-y-1 rounded-md border bg-muted/40 p-3 text-sm">
+                    <p>
+                      <b className="text-emerald-700">{g.send.length}</b> will get <b>{g.campaign.label}</b>
+                    </p>
+                    {example(g) && g.campaign.params.length > 0 && (
+                      <p className="text-xs text-muted-foreground">
+                        Example for {example(g).name}:{" "}
+                        {fillParams(g.campaign.params, example(g)).map((v, i) => (
+                          <span key={i}>
+                            {i > 0 && ", "}
+                            {`{{${i + 1}}}`} = <b className="text-foreground">{v}</b>
+                          </span>
+                        ))}
+                      </p>
+                    )}
+                    {g.toTag && g.movable.size > 0 ? (
+                      <p className="text-xs">
+                        Afterwards, the <b>{g.movable.size}</b> that AI Sensy accepts move from <b>{g.fromTag}</b> to <b>{g.toTag.name}</b> automatically.
+                        {g.send.length - g.movable.size > 0 && <span className="text-muted-foreground"> {g.send.length - g.movable.size} not tagged {g.fromTag} keep their tag.</span>}
+                      </p>
+                    ) : (
+                      <p className="text-xs text-muted-foreground">No tag changes with this campaign.</p>
+                    )}
+                  </div>
                 )}
-                {toTag && movable.size > 0 && (
-                  <p className="text-xs">
-                    Afterwards, the <b>{movable.size}</b> that AI Sensy accepts move from <b>{fromTag}</b> to <b>{toTag.name}</b> automatically.
-                    {notMoving > 0 && <span className="text-muted-foreground"> {notMoving} not tagged {fromTag} keep their tag.</span>}
-                  </p>
-                )}
-                {(!toTag || movable.size === 0) && <p className="text-xs text-muted-foreground">No tag changes with this campaign.</p>}
               </div>
-            )}
+            ))}
 
             {plan.skipped.length > 0 && (
               <details className="rounded-md border border-amber-200 bg-amber-50 p-2 text-sm">
@@ -239,9 +277,9 @@ export function WhatsAppDialog({
 
             <DialogFooter>
               <Button variant="outline" disabled={sending} onClick={() => onOpenChange(false)}>Cancel</Button>
-              <Button onClick={send} disabled={!campaign || sending || plan.send.length === 0} className="bg-emerald-700 hover:bg-emerald-800">
+              <Button onClick={send} disabled={sending || toSend === 0} className="bg-emerald-700 hover:bg-emerald-800">
                 {sending ? <Loader2 className="animate-spin" /> : <Send />}
-                Send to {plan.send.length}
+                Send to {toSend}
               </Button>
             </DialogFooter>
           </>
@@ -255,9 +293,13 @@ export function WhatsAppDialog({
                 <p className="font-medium">
                   {done.results.filter((r) => r.ok).length} sent{failed.length > 0 && <span className="text-red-700"> · {failed.length} not sent</span>}
                 </p>
-                {done.moved && <p className="text-muted-foreground">{done.moved.count} moved from {done.moved.from} to {done.moved.to}.</p>}
+                {done.moved.map((m) => (
+                  <p key={m.role} className="text-muted-foreground">
+                    {m.count} {done.moved.length > 1 ? `${m.role} ` : ""}moved from {m.from} to {m.to}.
+                  </p>
+                ))}
                 {done.moveError && <p className="text-red-700">Messages were sent, but the tags couldn&apos;t be moved: {done.moveError}. Use Tag… to move them.</p>}
-                <p className="text-muted-foreground">Delivered, read and replies appear on the WhatsApp page as AI Sensy reports them.</p>
+                <p className="text-muted-foreground">Saved on the WhatsApp page. Replies arrive in AI Sensy&apos;s inbox.</p>
               </div>
             </div>
             {failed.length > 0 && (
