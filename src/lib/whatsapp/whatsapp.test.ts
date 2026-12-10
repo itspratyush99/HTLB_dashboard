@@ -1,6 +1,6 @@
 import { createHmac } from "node:crypto";
 import { describe, expect, it } from "vitest";
-import { campaignForTag, DEFAULT_CAMPAIGNS, fillParams, firstName, planSend, readCampaigns } from "./campaigns";
+import { campaignConflict, campaignForTag, DEFAULT_CAMPAIGNS, fillParams, firstName, planSend, readCampaigns } from "./campaigns";
 import { normalisePhone, parseEvent, shouldApply, toStatus, verifySignature } from "./webhook";
 
 describe("campaign settings", () => {
@@ -10,10 +10,10 @@ describe("campaign settings", () => {
     expect(DEFAULT_CAMPAIGNS.map((c) => c.forTag)).toEqual(["No tag", "72h", "48h", "24h"]);
   });
   it("cleans saved values and keeps ids unique", () => {
-    const list = readCampaigns([{ id: "a", campaign: " htlb_72h ", forTag: "No tag", params: ["{first_name}", 5] }, { id: "a", label: "", campaign: "x" }, null]);
+    const list = readCampaigns([{ id: "a", campaign: " htlb_72h ", forTag: "No tag", role: "HOS", params: ["{first_name}", 5] }, { id: "a", label: "", campaign: "x", role: "CEO" }, null]);
     expect(list).toEqual([
-      { id: "a", label: "htlb_72h", campaign: "htlb_72h", forTag: "No tag", params: ["{first_name}", ""] },
-      { id: "ax", label: "x", campaign: "x", forTag: null, params: [] },
+      { id: "a", label: "htlb_72h", campaign: "htlb_72h", forTag: "No tag", role: "HOS", params: ["{first_name}", ""] },
+      { id: "ax", label: "x", campaign: "x", forTag: null, role: null, params: [] },
     ]);
   });
   it("finds the campaign for a tag group, ignoring ones without an AI Sensy name", () => {
@@ -26,6 +26,40 @@ describe("campaign settings", () => {
     expect(campaignForTag(list, null)?.id).toBe("3"); // null tag = No tag
     expect(campaignForTag(list, "Hold")).toBeUndefined();
     expect(campaignForTag(list, undefined)).toBeUndefined(); // mixed tags
+  });
+});
+
+describe("separate ZBM and HOS campaigns", () => {
+  const list = readCampaigns([
+    { id: "both72", campaign: "htlb_72h", forTag: "No tag" },
+    { id: "z48", campaign: "zbm_48h", forTag: "72h", role: "ZBM" },
+    { id: "h48", campaign: "hos_48h", forTag: "72h", role: "HOS" },
+    { id: "zOnly", campaign: "zbm_24h", forTag: "48h", role: "ZBM" },
+  ]);
+  it("each role gets its own campaign for the same tag group", () => {
+    expect(campaignForTag(list, "72h", "ZBM")?.id).toBe("z48");
+    expect(campaignForTag(list, "72h", "HOS")?.id).toBe("h48");
+  });
+  it("a campaign for both roles serves either; a role-only one never serves the other role", () => {
+    expect(campaignForTag(list, null, "HOS")?.id).toBe("both72");
+    expect(campaignForTag(list, "48h", "ZBM")?.id).toBe("zOnly");
+    expect(campaignForTag(list, "48h", "HOS")).toBeUndefined();
+  });
+  it("a role-only campaign wins over a both-roles one", () => {
+    const l = readCampaigns([
+      { id: "both", campaign: "a", forTag: "24h" },
+      { id: "hos", campaign: "b", forTag: "24h", role: "HOS" },
+    ]);
+    expect(campaignForTag(l, "24h", "HOS")?.id).toBe("hos");
+    expect(campaignForTag(l, "24h", "ZBM")?.id).toBe("both");
+    expect(campaignConflict(l)).toBeNull();
+  });
+  it("settings refuse two campaigns for the same tag and role", () => {
+    expect(campaignConflict(list)).toBeNull();
+    expect(campaignConflict([...list, { id: "z2", label: "x", campaign: "zbm_48h_v2", forTag: "72h", role: "ZBM", params: [] }])).toMatch(/Two ZBM campaigns are linked to 72h/);
+    expect(campaignConflict([...list, { id: "b2", label: "x", campaign: "y", forTag: "No tag", role: null, params: [] }])).toMatch(/Two campaigns are linked to No tag/);
+    // Campaigns without an AI Sensy name don't count.
+    expect(campaignConflict([...list, { id: "e", label: "x", campaign: "", forTag: "72h", role: "ZBM", params: [] }])).toBeNull();
   });
 });
 

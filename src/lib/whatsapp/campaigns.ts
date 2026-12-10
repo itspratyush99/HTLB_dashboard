@@ -11,16 +11,22 @@
  *
  * After a send, everyone AI Sensy accepted moves on to the next tag automatically, but only when the
  * campaign is linked to their current tag (so a general message never moves anyone's tag).
+ *
+ * `role` lets ZBM and HOS use different templates for the same step: a ZBM campaign goes only to ZBM
+ * candidates, a HOS campaign only to HOS; a campaign without a role goes to both.
  */
 import { toIndianMobile } from "@/lib/naukri/clean";
 
 export const CAMPAIGNS_KEY = "aisensy_campaigns";
+
+export type CampaignRole = "ZBM" | "HOS";
 
 export interface WhatsAppCampaign {
   id: string;
   label: string; // shown in the tracker, e.g. "72h reminder"
   campaign: string; // the API campaign name exactly as in AI Sensy
   forTag: string | null; // "No tag", "72h", "48h", "24h", "Hold" or null (any selection)
+  role: CampaignRole | null; // only for ZBM or only for HOS; null = both
   params: string[]; // one per {{n}} in the template: tokens like {first_name} or fixed text
 }
 
@@ -34,10 +40,10 @@ export const PARAM_TOKENS: { token: string; label: string }[] = [
 ];
 
 export const DEFAULT_CAMPAIGNS: WhatsAppCampaign[] = [
-  { id: "c72", label: "72h reminder", campaign: "", forTag: "No tag", params: ["{first_name}"] },
-  { id: "c48", label: "48h reminder", campaign: "", forTag: "72h", params: ["{first_name}"] },
-  { id: "c24", label: "24h reminder", campaign: "", forTag: "48h", params: ["{first_name}"] },
-  { id: "cfinal", label: "Final reminder", campaign: "", forTag: "24h", params: ["{first_name}"] },
+  { id: "c72", label: "72h reminder", campaign: "", forTag: "No tag", role: null, params: ["{first_name}"] },
+  { id: "c48", label: "48h reminder", campaign: "", forTag: "72h", role: null, params: ["{first_name}"] },
+  { id: "c24", label: "24h reminder", campaign: "", forTag: "48h", role: null, params: ["{first_name}"] },
+  { id: "cfinal", label: "Final reminder", campaign: "", forTag: "24h", role: null, params: ["{first_name}"] },
 ];
 
 const str = (v: unknown) => (typeof v === "string" ? v : "");
@@ -58,6 +64,7 @@ export function readCampaigns(value: unknown): WhatsAppCampaign[] {
       label: str(r.label).trim() || str(r.campaign).trim() || "Campaign",
       campaign: str(r.campaign).trim(),
       forTag: str(r.forTag).trim() || null,
+      role: r.role === "ZBM" || r.role === "HOS" ? r.role : null,
       params: Array.isArray(r.params) ? r.params.map((p) => str(p)).slice(0, 10) : [],
     });
   }
@@ -67,10 +74,33 @@ export function readCampaigns(value: unknown): WhatsAppCampaign[] {
 /** Campaigns that can be used (have an AI Sensy campaign name). */
 export const usableCampaigns = (list: WhatsAppCampaign[]) => list.filter((c) => c.campaign);
 
-/** The campaign linked to a tag group ("No tag", "72h"…), if any. */
-export function campaignForTag(list: WhatsAppCampaign[], tag: string | null | undefined): WhatsAppCampaign | undefined {
+/** True when the campaign may be sent to candidates of this role. */
+export const campaignFitsRole = (c: WhatsAppCampaign, role: string | null | undefined) => !c.role || c.role === role;
+
+/**
+ * The campaign linked to a tag group ("No tag", "72h"…) for one role, if any.
+ * A campaign made for that role wins over one for both roles.
+ */
+export function campaignForTag(list: WhatsAppCampaign[], tag: string | null | undefined, role?: string | null): WhatsAppCampaign | undefined {
   if (tag === undefined) return undefined;
-  return usableCampaigns(list).find((c) => c.forTag === (tag ?? "No tag"));
+  const linked = usableCampaigns(list).filter((c) => c.forTag === (tag ?? "No tag") && campaignFitsRole(c, role));
+  return linked.find((c) => c.role && c.role === role) ?? linked.find((c) => !c.role);
+}
+
+/** Settings check: one campaign per tag group and role. Returns a message, or null when fine. */
+export function campaignConflict(list: WhatsAppCampaign[]): string | null {
+  // A ZBM- or HOS-only campaign may sit next to a "both roles" one for the same tag (it wins for its role);
+  // two campaigns of the same kind for the same tag may not.
+  const seen = new Set<string>();
+  for (const c of usableCampaigns(list)) {
+    if (!c.forTag) continue;
+    const key = `${c.forTag}|${c.role ?? "both"}`;
+    if (seen.has(key)) {
+      return `Two ${c.role ? `${c.role} ` : ""}campaigns are linked to ${c.forTag}. Link each tag group to one campaign${c.role ? " per role" : ""}.`;
+    }
+    seen.add(key);
+  }
+  return null;
 }
 
 export interface ParamPerson {

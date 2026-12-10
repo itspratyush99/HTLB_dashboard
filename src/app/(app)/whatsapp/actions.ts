@@ -7,7 +7,7 @@
 import { createClient, getCurrentProfile, type CurrentProfile } from "@/lib/supabase/server";
 import { toIndianMobile } from "@/lib/naukri/clean";
 import { aiSensyKeySet, mapLimit, sendAiSensy } from "@/lib/whatsapp/aisensy";
-import { CAMPAIGNS_KEY, fillParams, planSend, readCampaigns, type WhatsAppCampaign } from "@/lib/whatsapp/campaigns";
+import { CAMPAIGNS_KEY, campaignFitsRole, fillParams, planSend, readCampaigns, type WhatsAppCampaign } from "@/lib/whatsapp/campaigns";
 
 type Fail = { ok: false; error: string };
 const DENIED: Fail = { ok: false, error: "Only full team members can send WhatsApp messages." };
@@ -67,9 +67,12 @@ export async function sendWhatsApp(input: { ids: string[]; campaignId: string; b
   type Row = { id: string; role: string; name: string; primary_phone: string | null; stage_name: string; interviewer_name: string | null; tag_name: string | null; stage_id: number };
   const rows = (data ?? []) as Row[];
   const { data: def } = await supabase.from("stages").select("id").eq("is_default", true).maybeSingle();
-  const plan = planSend(rows);
+  // A ZBM-only campaign never goes to HOS candidates (and the other way round).
+  const wrongRole = rows.filter((r) => !campaignFitsRole(campaign, r.role));
+  const plan = planSend(rows.filter((r) => campaignFitsRole(campaign, r.role)));
 
   const results: SendOutcome[] = plan.skipped.map((s) => ({ id: s.id, ok: false, error: s.reason === "invalid phone" ? `No valid mobile (${s.detail})` : `Duplicate mobile (${s.detail})` }));
+  for (const r of wrongRole) results.push({ id: r.id, ok: false, error: `Not sent: ${campaign.label} is for ${campaign.role} only` });
   const found = new Set(rows.map((r) => r.id));
   for (const id of ids) if (!found.has(id)) results.push({ id, ok: false, error: "Candidate not found" });
 
@@ -118,7 +121,7 @@ export async function sendWhatsAppTest(input: { campaignId: string; mobile: stri
     campaignName: campaign.campaign,
     destination: `91${mobile}`,
     userName: me.full_name || "Test",
-    templateParams: fillParams(campaign.params, { name: me.full_name || "Test", role: "ZBM", interviewer_name: me.full_name, stage_name: "Shortlisted" }),
+    templateParams: fillParams(campaign.params, { name: me.full_name || "Test", role: campaign.role ?? "ZBM", interviewer_name: me.full_name, stage_name: "Shortlisted" }),
   });
   return r.ok ? { ok: true, to: `+91 ${mobile}` } : r;
 }

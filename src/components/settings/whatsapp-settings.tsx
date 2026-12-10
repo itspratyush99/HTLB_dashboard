@@ -5,7 +5,7 @@ import { useRouter } from "next/navigation";
 import { Check, Copy, Loader2, Plus, Send, Trash2, X } from "lucide-react";
 import { toast } from "sonner";
 import { createClient } from "@/lib/supabase/client";
-import { CAMPAIGNS_KEY, PARAM_TOKENS, type WhatsAppCampaign } from "@/lib/whatsapp/campaigns";
+import { CAMPAIGNS_KEY, campaignConflict, PARAM_TOKENS, type CampaignRole, type WhatsAppCampaign } from "@/lib/whatsapp/campaigns";
 import { sendWhatsAppTest } from "@/app/(app)/whatsapp/actions";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -124,9 +124,8 @@ function Campaigns({ data, tagNames }: { data: WhatsAppSettingsData; tagNames: s
 
   async function save() {
     const clean = list.map((c) => ({ ...c, label: c.label.trim() || c.campaign.trim() || "Campaign", campaign: c.campaign.trim(), params: c.params.map((p) => p.trim()) }));
-    const used = clean.filter((c) => c.campaign && c.forTag).map((c) => c.forTag);
-    const twice = used.find((t, i) => used.indexOf(t) !== i);
-    if (twice) return toast.error(`Two campaigns are linked to ${twice}. Link each tag group to one campaign.`);
+    const conflict = campaignConflict(clean);
+    if (conflict) return toast.error(conflict);
     if (clean.some((c) => c.params.some((p) => !p))) return toast.error("A template value is empty. Type the fixed text or remove that value.");
     setSaving(true);
     const { error } = await supabase.from("app_settings").upsert({ key: CAMPAIGNS_KEY, value: clean });
@@ -153,7 +152,8 @@ function Campaigns({ data, tagNames }: { data: WhatsAppSettingsData; tagNames: s
         <>
           In AI Sensy, make one <b>API campaign</b> per message (Campaigns → + Launch → API Campaign → pick the approved template → Set live), then type its exact
           name here. Link it to a Shortlisted tag group: after sending, everyone AI Sensy accepts moves to the next tag (No tag → 72h → 48h → 24h → Hold).
-          Fill each <code>{"{{1}}"}</code>, <code>{"{{2}}"}</code>… of the template in order.
+          Fill each <code>{"{{1}}"}</code>, <code>{"{{2}}"}</code>… of the template in order. Different templates for ZBM and HOS? Click{" "}
+          <b>Separate ZBM and HOS campaigns</b> below: each step gets a ZBM card and a HOS card, and each candidate gets their role&apos;s message.
         </>
       }
     >
@@ -165,7 +165,7 @@ function Campaigns({ data, tagNames }: { data: WhatsAppSettingsData; tagNames: s
       <div className="grid gap-3">
         {list.map((c, i) => (
           <div key={c.id} className="grid gap-3 rounded-2xl border border-black/10 bg-white/50 p-3">
-            <div className="grid gap-3 sm:grid-cols-[1fr_1.3fr_auto_auto]">
+            <div className="grid gap-3 sm:grid-cols-[1fr_1.3fr_auto_auto_auto]">
               <label className="grid gap-1 text-xs font-medium">
                 Name in the tracker
                 <Input value={c.label} onChange={(e) => update(i, { label: e.target.value })} placeholder="72h reminder" />
@@ -181,6 +181,14 @@ function Campaigns({ data, tagNames }: { data: WhatsAppSettingsData; tagNames: s
                   {tagOptions.map((t) => (
                     <option key={t} value={t}>{t}</option>
                   ))}
+                </select>
+              </label>
+              <label className="grid gap-1 text-xs font-medium">
+                For
+                <select className={selectCls} value={c.role ?? ""} onChange={(e) => update(i, { role: (e.target.value || null) as CampaignRole | null })}>
+                  <option value="">ZBM + HOS</option>
+                  <option value="ZBM">ZBM only</option>
+                  <option value="HOS">HOS only</option>
                 </select>
               </label>
               <button type="button" title="Remove campaign" className="self-end rounded-lg p-2 text-muted-foreground hover:bg-red-50 hover:text-red-700" onClick={() => setList((l) => l.filter((_, j) => j !== i))}>
@@ -234,10 +242,33 @@ function Campaigns({ data, tagNames }: { data: WhatsAppSettingsData; tagNames: s
         <div className="flex flex-wrap gap-2">
           <Button
             variant="outline"
-            onClick={() => setList((l) => [...l, { id: `c${Date.now().toString(36)}`, label: "", campaign: "", forTag: null, params: ["{first_name}"] }])}
+            onClick={() => setList((l) => [...l, { id: `c${Date.now().toString(36)}`, label: "", campaign: "", forTag: null, role: null, params: ["{first_name}"] }])}
           >
             <Plus /> Add campaign
           </Button>
+          {list.some((c) => !c.role) && (
+            <Button
+              variant="outline"
+              title="Turns every ZBM + HOS campaign into two: one for ZBM and one for HOS, to fill with each role's own AI Sensy campaign"
+              onClick={() =>
+                setList((l) =>
+                  l.flatMap((c) =>
+                    c.role
+                      ? [c]
+                      : (["ZBM", "HOS"] as const).map((role) => ({
+                          ...c,
+                          id: `${c.id}-${role.toLowerCase()}`,
+                          role,
+                          label: `${role} ${c.label}`.trim(),
+                          campaign: role === "ZBM" ? c.campaign : "",
+                        })),
+                  ),
+                )
+              }
+            >
+              Separate ZBM and HOS campaigns
+            </Button>
+          )}
           <Button onClick={save} disabled={!dirty || saving || pending}>
             {(saving || pending) && <Loader2 className="animate-spin" />} Save campaigns
           </Button>
