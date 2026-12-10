@@ -28,6 +28,7 @@ export interface WhatsAppCampaign {
   forTag: string | null; // "No tag", "72h", "48h", "24h", "Hold" or null (any selection)
   role: CampaignRole | null; // only for ZBM or only for HOS; null = both
   params: string[]; // one per {{n}} in the template: tokens like {first_name} or fixed text
+  mediaUrl: string; // header image, only for templates with an image header: a public https link ("" = none)
 }
 
 /** Values the template's {{1}}, {{2}}… can be filled with. */
@@ -40,10 +41,10 @@ export const PARAM_TOKENS: { token: string; label: string }[] = [
 ];
 
 export const DEFAULT_CAMPAIGNS: WhatsAppCampaign[] = [
-  { id: "c72", label: "72h reminder", campaign: "", forTag: "No tag", role: null, params: ["{first_name}"] },
-  { id: "c48", label: "48h reminder", campaign: "", forTag: "72h", role: null, params: ["{first_name}"] },
-  { id: "c24", label: "24h reminder", campaign: "", forTag: "48h", role: null, params: ["{first_name}"] },
-  { id: "cfinal", label: "Final reminder", campaign: "", forTag: "24h", role: null, params: ["{first_name}"] },
+  { id: "c72", label: "72h reminder", campaign: "", forTag: "No tag", role: null, params: ["{first_name}"], mediaUrl: "" },
+  { id: "c48", label: "48h reminder", campaign: "", forTag: "72h", role: null, params: ["{first_name}"], mediaUrl: "" },
+  { id: "c24", label: "24h reminder", campaign: "", forTag: "48h", role: null, params: ["{first_name}"], mediaUrl: "" },
+  { id: "cfinal", label: "Final reminder", campaign: "", forTag: "24h", role: null, params: ["{first_name}"], mediaUrl: "" },
 ];
 
 const str = (v: unknown) => (typeof v === "string" ? v : "");
@@ -66,9 +67,34 @@ export function readCampaigns(value: unknown): WhatsAppCampaign[] {
       forTag: str(r.forTag).trim() || null,
       role: r.role === "ZBM" || r.role === "HOS" ? r.role : null,
       params: Array.isArray(r.params) ? r.params.map((p) => str(p)).slice(0, 10) : [],
+      mediaUrl: str(r.mediaUrl).trim(),
     });
   }
   return out;
+}
+
+/**
+ * Problem with a header image link, or null when it's fine (or empty).
+ * AI Sensy downloads the image from the link for every message, so it must be public and direct.
+ */
+export function mediaUrlProblem(url: string): string | null {
+  if (!url) return null;
+  let u: URL;
+  try {
+    u = new URL(url);
+  } catch {
+    return "isn't a web link";
+  }
+  if (u.protocol !== "https:") return "must start with https://";
+  if (/(^|\.)(drive|docs)\.google\.com$/.test(u.hostname)) return "is a Google Drive page, not the image itself (AI Sensy can't download it)";
+  return null;
+}
+
+/** The `media` part of an AI Sensy send, when the campaign has a header image. */
+export function campaignMedia(c: Pick<WhatsAppCampaign, "mediaUrl">): { url: string; filename: string } | undefined {
+  if (!c.mediaUrl || mediaUrlProblem(c.mediaUrl)) return undefined;
+  const last = decodeURIComponent(new URL(c.mediaUrl).pathname.split("/").pop() || "");
+  return { url: c.mediaUrl, filename: /\.[a-z0-9]{2,5}$/i.test(last) ? last : "image.jpg" };
 }
 
 /** Campaigns that can be used (have an AI Sensy campaign name). */

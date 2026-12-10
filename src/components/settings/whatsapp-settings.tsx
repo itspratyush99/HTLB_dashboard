@@ -5,7 +5,7 @@ import { useRouter } from "next/navigation";
 import { Check, Copy, Loader2, Plus, Send, Trash2, X } from "lucide-react";
 import { toast } from "sonner";
 import { createClient } from "@/lib/supabase/client";
-import { CAMPAIGNS_KEY, campaignConflict, PARAM_TOKENS, type CampaignRole, type WhatsAppCampaign } from "@/lib/whatsapp/campaigns";
+import { CAMPAIGNS_KEY, campaignConflict, mediaUrlProblem, PARAM_TOKENS, type CampaignRole, type WhatsAppCampaign } from "@/lib/whatsapp/campaigns";
 import { sendWhatsAppTest } from "@/app/(app)/whatsapp/actions";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -123,7 +123,9 @@ function Campaigns({ data, tagNames }: { data: WhatsAppSettingsData; tagNames: s
   const tagOptions = ["No tag", ...tagNames];
 
   async function save() {
-    const clean = list.map((c) => ({ ...c, label: c.label.trim() || c.campaign.trim() || "Campaign", campaign: c.campaign.trim(), params: c.params.map((p) => p.trim()) }));
+    const clean = list.map((c) => ({ ...c, label: c.label.trim() || c.campaign.trim() || "Campaign", campaign: c.campaign.trim(), params: c.params.map((p) => p.trim()), mediaUrl: c.mediaUrl.trim() }));
+    const badImage = clean.find((c) => mediaUrlProblem(c.mediaUrl));
+    if (badImage) return toast.error(`${badImage.label}: the image link ${mediaUrlProblem(badImage.mediaUrl)}.`);
     const conflict = campaignConflict(clean);
     if (conflict) return toast.error(conflict);
     if (clean.some((c) => c.params.some((p) => !p))) return toast.error("A template value is empty. Type the fixed text or remove that value.");
@@ -196,6 +198,26 @@ function Campaigns({ data, tagNames }: { data: WhatsAppSettingsData; tagNames: s
               </button>
             </div>
             <div className="grid gap-1.5">
+              <label className="grid gap-1 text-xs font-medium">
+                <span>
+                  Header image link <span className="font-normal text-muted-foreground">(only if this template has an image at the top)</span>
+                </span>
+                <div className="flex items-center gap-2">
+                  <Input
+                    value={c.mediaUrl}
+                    onChange={(e) => update(i, { mediaUrl: e.target.value })}
+                    placeholder="https://… .jpg or .png (public link to the image itself)"
+                    className="text-xs"
+                  />
+                  {c.mediaUrl && !mediaUrlProblem(c.mediaUrl.trim()) && (
+                    // eslint-disable-next-line @next/next/no-img-element
+                    <img src={c.mediaUrl.trim()} alt="" className="h-9 w-14 shrink-0 rounded border border-black/10 object-cover" />
+                  )}
+                </div>
+                {c.mediaUrl && mediaUrlProblem(c.mediaUrl.trim()) && <span className="font-normal text-red-700">This link {mediaUrlProblem(c.mediaUrl.trim())}.</span>}
+              </label>
+            </div>
+            <div className="grid gap-1.5">
               <span className="text-xs font-medium">Template values</span>
               {c.params.length === 0 && <span className="text-xs text-muted-foreground">None: the template has no {"{{1}}"}.</span>}
               {c.params.map((p, k) => {
@@ -242,7 +264,7 @@ function Campaigns({ data, tagNames }: { data: WhatsAppSettingsData; tagNames: s
         <div className="flex flex-wrap gap-2">
           <Button
             variant="outline"
-            onClick={() => setList((l) => [...l, { id: `c${Date.now().toString(36)}`, label: "", campaign: "", forTag: null, role: null, params: ["{first_name}"] }])}
+            onClick={() => setList((l) => [...l, { id: `c${Date.now().toString(36)}`, label: "", campaign: "", forTag: null, role: null, params: ["{first_name}"], mediaUrl: "" }])}
           >
             <Plus /> Add campaign
           </Button>
