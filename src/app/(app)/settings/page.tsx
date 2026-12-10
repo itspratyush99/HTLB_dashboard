@@ -2,11 +2,14 @@ import { createClient, getCurrentProfile, requireFullMember } from "@/lib/supaba
 import { PageHeader } from "@/components/page-header";
 import { SettingsView, type SettingsData } from "@/components/settings/settings-view";
 import { readShortlistRules } from "@/lib/naukri/shortlist";
+import { aiSensyKeySet } from "@/lib/whatsapp/aisensy";
+import { CAMPAIGNS_KEY, readCampaigns } from "@/lib/whatsapp/campaigns";
 
 export const metadata = { title: "Settings" };
 export const dynamic = "force-dynamic";
 
-export default async function SettingsPage() {
+export default async function SettingsPage({ searchParams }: { searchParams: Promise<{ tab?: string }> }) {
+  const { tab } = await searchParams;
   await requireFullMember(); // interviewers can't open this page
   const supabase = await createClient();
   const [me, stages, interviewers, keywords, settings, team, stageCounts, tags] = await Promise.all([
@@ -60,12 +63,19 @@ export default async function SettingsPage() {
     testStageId: Number(settings.data?.find((s) => s.key === "test_cleared_stage_id")?.value) || null,
     mailStageId: Number(settings.data?.find((s) => s.key === "mail_stage_id")?.value) || null,
     shortlistRules: readShortlistRules(settings.data?.find((s) => s.key === "shortlist_rules")?.value),
+    whatsapp: {
+      campaigns: readCampaigns(settings.data?.find((s) => s.key === CAMPAIGNS_KEY)?.value),
+      keySet: aiSensyKeySet(),
+      secretSet: Boolean(process.env.AISENSY_WEBHOOK_SECRET?.trim()),
+      serviceKeySet: Boolean(process.env.SUPABASE_SERVICE_ROLE_KEY?.trim()),
+      webhookUrl: `https://${process.env.VERCEL_PROJECT_PRODUCTION_URL?.trim() || "htlb-dashboard.vercel.app"}/api/aisensy/webhook`,
+    },
   };
 
   return (
     <>
       <PageHeader title="Settings" description="Stages, interviewers, role detection, bottleneck limits and team users. Every change is saved in the Activity Log." />
-      <SettingsView data={data} />
+      <SettingsView data={data} initialTab={tab} />
     </>
   );
 }

@@ -17,6 +17,7 @@ import {
   ExternalLink,
   Filter,
   Loader2,
+  MessageCircle,
   Search,
   Tag as TagIcon,
   Trash2,
@@ -48,6 +49,7 @@ import { Input } from "@/components/ui/input";
 import { CandidateDrawer } from "./candidate-drawer";
 import { BASE_COLUMNS, ROLE_COLUMN, screeningColumns, type CellContext, type Column } from "./columns";
 import { ExportDialog } from "./export-dialog";
+import { WhatsAppDialog } from "./whatsapp-dialog";
 import { AddCandidateDialog } from "./add-candidate-dialog";
 import { FilterPanel } from "./filter-panel";
 import { DeleteDialog } from "./delete-dialog";
@@ -99,6 +101,7 @@ export function RoleTab({ role, viewer, tags, stages, interviewers, options }: P
   // ---- dialogs
   const [filtersOpen, setFiltersOpen] = useState(false);
   const [exportOpen, setExportOpen] = useState(false);
+  const [whatsAppOpen, setWhatsAppOpen] = useState(false);
   const [drawerId, setDrawerId] = useState<string | null>(null);
   const [addOpen, setAddOpen] = useState(false);
   // Move dialog: which candidates, and whether they came from the selection or an export.
@@ -490,6 +493,11 @@ export function RoleTab({ role, viewer, tags, stages, interviewers, options }: P
             <Button size="sm" onClick={() => setExportOpen(true)}>
               <Download /> Export for Bulk Sender
             </Button>
+            {!viewer.interviewerOnly && (
+              <Button size="sm" className="bg-emerald-700 text-white hover:bg-emerald-800" onClick={() => setWhatsAppOpen(true)}>
+                <MessageCircle /> Send on WhatsApp
+              </Button>
+            )}
           </div>
         </div>
       )}
@@ -669,6 +677,21 @@ export function RoleTab({ role, viewer, tags, stages, interviewers, options }: P
           load();
         }}
       />
+      {!viewer.interviewerOnly && (
+        <WhatsAppDialog
+          open={whatsAppOpen}
+          onOpenChange={setWhatsAppOpen}
+          selectedIds={[...selected]}
+          tags={tags}
+          shortlistedStageId={shortlistedStageId}
+          isAdmin={viewer.isAdmin}
+          onSent={() => {
+            // The messaged candidates usually move to the next tag: start a fresh selection so nobody is sent twice.
+            setSelected(new Set());
+            load();
+          }}
+        />
+      )}
       <CandidateDrawer candidateId={drawerId} onClose={() => setDrawerId(null)} stages={stages} interviewers={interviewers} viewer={viewer} onChanged={load} />
       <DeleteDialog
         open={deleteOpen}
