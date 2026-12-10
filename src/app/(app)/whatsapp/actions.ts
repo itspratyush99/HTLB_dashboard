@@ -7,7 +7,7 @@
 import { createClient, getCurrentProfile, type CurrentProfile } from "@/lib/supabase/server";
 import { toIndianMobile } from "@/lib/naukri/clean";
 import { aiSensyKeySet, mapLimit, sendAiSensy } from "@/lib/whatsapp/aisensy";
-import { CAMPAIGNS_KEY, campaignFitsRole, fillParams, planSend, readCampaigns, type WhatsAppCampaign } from "@/lib/whatsapp/campaigns";
+import { CAMPAIGNS_KEY, campaignFitsRole, campaignMedia, fillParams, planSend, readCampaigns, type WhatsAppCampaign } from "@/lib/whatsapp/campaigns";
 
 type Fail = { ok: false; error: string };
 const DENIED: Fail = { ok: false, error: "Only full team members can send WhatsApp messages." };
@@ -76,9 +76,10 @@ export async function sendWhatsApp(input: { ids: string[]; campaignId: string; b
   const found = new Set(rows.map((r) => r.id));
   for (const id of ids) if (!found.has(id)) results.push({ id, ok: false, error: "Candidate not found" });
 
+  const media = campaignMedia(campaign);
   const sent = await mapLimit(plan.send, 5, async (p) => {
     const params = fillParams(campaign.params, p);
-    const r = await sendAiSensy({ campaignName: campaign.campaign, destination: p.destination, userName: p.name.trim() || "Candidate", templateParams: params });
+    const r = await sendAiSensy({ campaignName: campaign.campaign, destination: p.destination, userName: p.name.trim() || "Candidate", templateParams: params, media });
     return { p, params, r };
   });
 
@@ -121,6 +122,7 @@ export async function sendWhatsAppTest(input: { campaignId: string; mobile: stri
     campaignName: campaign.campaign,
     destination: `91${mobile}`,
     userName: me.full_name || "Test",
+    media: campaignMedia(campaign),
     templateParams: fillParams(campaign.params, { name: me.full_name || "Test", role: campaign.role ?? "ZBM", interviewer_name: me.full_name, stage_name: "Shortlisted" }),
   });
   return r.ok ? { ok: true, to: `+91 ${mobile}` } : r;

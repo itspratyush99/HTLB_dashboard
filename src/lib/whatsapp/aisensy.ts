@@ -17,6 +17,7 @@ export interface AiSensyMessage {
   userName: string;
   templateParams: string[];
   source?: string;
+  media?: { url: string; filename: string }; // header image of the template
 }
 
 export type AiSensyResult = { ok: true } | { ok: false; error: string };
@@ -53,6 +54,7 @@ export async function sendAiSensy(m: AiSensyMessage, timeoutMs = 20_000): Promis
         userName: m.userName,
         source: m.source ?? "HTLB Tracker",
         templateParams: m.templateParams,
+        ...(m.media ? { media: m.media } : {}),
         tags: [],
         attributes: {},
       }),

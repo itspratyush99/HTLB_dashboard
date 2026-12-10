@@ -1,6 +1,6 @@
 import { createHmac } from "node:crypto";
 import { describe, expect, it } from "vitest";
-import { campaignConflict, campaignForTag, DEFAULT_CAMPAIGNS, fillParams, firstName, planSend, readCampaigns } from "./campaigns";
+import { campaignConflict, campaignForTag, campaignMedia, mediaUrlProblem, DEFAULT_CAMPAIGNS, fillParams, firstName, planSend, readCampaigns } from "./campaigns";
 import { normalisePhone, parseEvent, shouldApply, toStatus, verifySignature } from "./webhook";
 
 describe("campaign settings", () => {
@@ -12,8 +12,8 @@ describe("campaign settings", () => {
   it("cleans saved values and keeps ids unique", () => {
     const list = readCampaigns([{ id: "a", campaign: " htlb_72h ", forTag: "No tag", role: "HOS", params: ["{first_name}", 5] }, { id: "a", label: "", campaign: "x", role: "CEO" }, null]);
     expect(list).toEqual([
-      { id: "a", label: "htlb_72h", campaign: "htlb_72h", forTag: "No tag", role: "HOS", params: ["{first_name}", ""] },
-      { id: "ax", label: "x", campaign: "x", forTag: null, role: null, params: [] },
+      { id: "a", label: "htlb_72h", campaign: "htlb_72h", forTag: "No tag", role: "HOS", params: ["{first_name}", ""], mediaUrl: "" },
+      { id: "ax", label: "x", campaign: "x", forTag: null, role: null, params: [], mediaUrl: "" },
     ]);
   });
   it("finds the campaign for a tag group, ignoring ones without an AI Sensy name", () => {
@@ -56,10 +56,27 @@ describe("separate ZBM and HOS campaigns", () => {
   });
   it("settings refuse two campaigns for the same tag and role", () => {
     expect(campaignConflict(list)).toBeNull();
-    expect(campaignConflict([...list, { id: "z2", label: "x", campaign: "zbm_48h_v2", forTag: "72h", role: "ZBM", params: [] }])).toMatch(/Two ZBM campaigns are linked to 72h/);
-    expect(campaignConflict([...list, { id: "b2", label: "x", campaign: "y", forTag: "No tag", role: null, params: [] }])).toMatch(/Two campaigns are linked to No tag/);
+    expect(campaignConflict([...list, { id: "z2", label: "x", campaign: "zbm_48h_v2", forTag: "72h", role: "ZBM", params: [], mediaUrl: "" }])).toMatch(/Two ZBM campaigns are linked to 72h/);
+    expect(campaignConflict([...list, { id: "b2", label: "x", campaign: "y", forTag: "No tag", role: null, params: [], mediaUrl: "" }])).toMatch(/Two campaigns are linked to No tag/);
     // Campaigns without an AI Sensy name don't count.
-    expect(campaignConflict([...list, { id: "e", label: "x", campaign: "", forTag: "72h", role: "ZBM", params: [] }])).toBeNull();
+    expect(campaignConflict([...list, { id: "e", label: "x", campaign: "", forTag: "72h", role: "ZBM", params: [], mediaUrl: "" }])).toBeNull();
+  });
+});
+
+describe("header image", () => {
+  it("accepts a public https image link and names the file", () => {
+    expect(campaignMedia({ mediaUrl: "https://htlbsystems.com/wp-content/uploads/zbm%20banner.jpg" })).toEqual({
+      url: "https://htlbsystems.com/wp-content/uploads/zbm%20banner.jpg",
+      filename: "zbm banner.jpg",
+    });
+    expect(campaignMedia({ mediaUrl: "https://cdn.example.com/img?id=5" })?.filename).toBe("image.jpg");
+    expect(campaignMedia({ mediaUrl: "" })).toBeUndefined();
+  });
+  it("refuses links AI Sensy can't download", () => {
+    expect(mediaUrlProblem("http://x.com/a.jpg")).toMatch(/https/);
+    expect(mediaUrlProblem("not a link")).toMatch(/web link/);
+    expect(mediaUrlProblem("https://drive.google.com/file/d/abc/view")).toMatch(/Google Drive/);
+    expect(campaignMedia({ mediaUrl: "https://drive.google.com/file/d/abc/view" })).toBeUndefined();
   });
 });
 
