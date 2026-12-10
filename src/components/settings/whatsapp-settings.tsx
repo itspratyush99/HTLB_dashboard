@@ -46,12 +46,12 @@ export function WhatsAppSettings({ data, tagNames, isAdmin }: { data: WhatsAppSe
 
 function Connection({ data }: { data: WhatsAppSettingsData }) {
   const [copied, setCopied] = useState(false);
-  const row = (ok: boolean, name: string, what: string) => (
+  const row = (ok: boolean, name: string, what: string, optional = false) => (
     <li className="flex items-start gap-2">
-      {ok ? <Check className="mt-0.5 size-4 shrink-0 text-emerald-600" /> : <X className="mt-0.5 size-4 shrink-0 text-red-600" />}
+      {ok ? <Check className="mt-0.5 size-4 shrink-0 text-emerald-600" /> : optional ? <span className="mt-0.5 size-4 shrink-0 text-center text-muted-foreground">–</span> : <X className="mt-0.5 size-4 shrink-0 text-red-600" />}
       <span>
         <code className="text-xs font-semibold">{name}</code> <span className="text-muted-foreground">: {what}</span>
-        {!ok && <b className="text-red-700"> Missing</b>}
+        {!ok && !optional && <b className="text-red-700"> Missing</b>}
       </span>
     </li>
   );
@@ -62,11 +62,15 @@ function Connection({ data }: { data: WhatsAppSettingsData }) {
     >
       <ul className="grid gap-2 text-sm">
         {row(data.keySet, "AISENSY_API_KEY", "AI Sensy → Developer Hub → API Campaign Key. Needed to send.")}
-        {row(data.secretSet, "AISENSY_WEBHOOK_SECRET", "the shared secret you type when adding the webhook in AI Sensy. Needed for delivered / read / replies.")}
-        {row(data.serviceKeySet, "SUPABASE_SERVICE_ROLE_KEY", "already used for team users; lets the webhook save statuses.")}
+        {row(data.secretSet, "AISENSY_WEBHOOK_SECRET", "optional, only for the webhook below.", true)}
       </ul>
-      <div className="mt-5 space-y-2 text-sm">
-        <p className="font-medium">Webhook (AI Sensy → Developer Hub → Project Webhooks → add)</p>
+      <details className="mt-5 text-sm">
+        <summary className="cursor-pointer font-medium">Optional: delivered / read / replies (needs AI Sensy PRO plan)</summary>
+      <div className="mt-2 space-y-2">
+        <p className="text-muted-foreground">
+          AI Sensy only offers webhooks on its PRO plan or above. Without it, sending works fully; the tracker just can&apos;t see delivery, reads or replies (those stay in AI Sensy&apos;s inbox).
+          If you ever upgrade: set <code className="text-xs">AISENSY_WEBHOOK_SECRET</code> in Vercel, then in AI Sensy → Developer Hub → Project Webhooks → Add Webhook:
+        </p>
         <div className="flex flex-wrap items-center gap-2">
           <code className="rounded bg-muted px-2 py-1 text-xs">{data.webhookUrl}</code>
           <Button
@@ -93,6 +97,7 @@ function Connection({ data }: { data: WhatsAppSettingsData }) {
           . Use the same shared secret as <code className="text-xs">AISENSY_WEBHOOK_SECRET</code>.
         </p>
       </div>
+      </details>
     </Panel>
   );
 }
@@ -263,6 +268,8 @@ function RecentEvents() {
         else setRows((data ?? []) as EventRow[]);
       });
   }, [supabase, tick]);
+  // Nothing to show until a webhook (AI Sensy PRO plan) has sent something.
+  if (!error && (!rows || rows.length === 0)) return null;
   return (
     <Panel title="Latest notifications from AI Sensy" description="The last 20 webhook calls, exactly as received (admins only). Use this to check the webhook is working. Kept for 60 days.">
       <Button size="sm" variant="outline" className="mb-3" onClick={() => setTick((t) => t + 1)}>Refresh</Button>

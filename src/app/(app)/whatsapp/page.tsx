@@ -17,7 +17,7 @@ export default async function WhatsAppPage() {
     <>
       <PageHeader
         title="WhatsApp"
-        description="Messages sent from the tracker through AI Sensy: delivered, read, replied or failed, as AI Sensy reports them. Click a name to open the candidate."
+        description="Messages sent from the tracker through AI Sensy: who got which campaign, and any that AI Sensy refused. Click a name to open the candidate."
       />
       <WhatsAppView stages={(stages.data ?? []) as Stage[]} interviewers={(interviewers.data ?? []) as Interviewer[]} viewer={viewer} />
     </>

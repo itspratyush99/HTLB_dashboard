@@ -96,6 +96,10 @@ export function WhatsAppView({ stages, interviewers, viewer }: { stages: Stage[]
   }, [rows, filter, q]);
 
   const total = rows?.length ?? 0;
+  // Delivered / read / replies only arrive through an AI Sensy webhook (PRO plan). Until the first one
+  // arrives, show only what the tracker knows itself: accepted (Sent) or rejected (Failed).
+  const tracked = (rows ?? []).some((r) => r.status === "delivered" || r.status === "read" || r.status === "replied" || r.delivered_at);
+  const filters = tracked ? FILTERS : FILTERS.filter((f) => f === "all" || f === "sent" || f === "failed");
   const pct = (n: number) => (total ? `${Math.round((n / total) * 100)}%` : "–");
 
   return (
@@ -112,18 +116,30 @@ export function WhatsAppView({ stages, interviewers, viewer }: { stages: Stage[]
       </div>
 
       {rows && (
-        <div className="grid grid-cols-2 gap-3 sm:grid-cols-5">
+        <div className={cn("grid grid-cols-2 gap-3", tracked ? "sm:grid-cols-5" : "sm:grid-cols-3")}>
           <Stat label="Messages" value={total} />
-          <Stat label="Delivered" value={reached("delivered")} sub={pct(reached("delivered"))} />
-          <Stat label="Read" value={reached("read")} sub={pct(reached("read"))} />
-          <Stat label="Replied" value={counts.replied ?? 0} sub={pct(counts.replied ?? 0)} tone="good" />
+          {tracked ? (
+            <>
+              <Stat label="Delivered" value={reached("delivered")} sub={pct(reached("delivered"))} />
+              <Stat label="Read" value={reached("read")} sub={pct(reached("read"))} />
+              <Stat label="Replied" value={counts.replied ?? 0} sub={pct(counts.replied ?? 0)} tone="good" />
+            </>
+          ) : (
+            <Stat label="Sent (accepted by AI Sensy)" value={total - (counts.failed ?? 0)} sub={pct(total - (counts.failed ?? 0))} tone="good" />
+          )}
           <Stat label="Failed" value={counts.failed ?? 0} sub={pct(counts.failed ?? 0)} tone={counts.failed ? "bad" : undefined} />
         </div>
       )}
 
+      {rows && !tracked && total > 0 && (
+        <p className="text-xs text-muted-foreground">
+          Delivered, read and replies aren&apos;t tracked here: that needs an AI Sensy webhook (PRO plan). Replies are in AI Sensy&apos;s inbox.
+        </p>
+      )}
+
       <div className="flex flex-wrap items-center gap-2">
         <div className="flex flex-wrap gap-1">
-          {FILTERS.map((f) => (
+          {filters.map((f) => (
             <button
               key={f}
               onClick={() => setFilter(f)}
@@ -138,7 +154,7 @@ export function WhatsAppView({ stages, interviewers, viewer }: { stages: Stage[]
         </div>
         <div className="relative ml-auto w-full sm:w-72">
           <Search className="absolute top-2.5 left-2.5 size-4 text-muted-foreground" />
-          <Input className="pl-8" placeholder="Name, mobile, campaign or reply" value={q} onChange={(e) => setQ(e.target.value)} />
+          <Input className="pl-8" placeholder={tracked ? "Name, mobile, campaign or reply" : "Name, mobile or campaign"} value={q} onChange={(e) => setQ(e.target.value)} />
         </div>
       </div>
 
@@ -163,7 +179,7 @@ export function WhatsAppView({ stages, interviewers, viewer }: { stages: Stage[]
                 <th className="px-3 py-2 font-medium">Candidate</th>
                 <th className="px-3 py-2 font-medium">Campaign</th>
                 <th className="px-3 py-2 font-medium">Status</th>
-                <th className="px-3 py-2 font-medium">Reply</th>
+                {tracked && <th className="px-3 py-2 font-medium">Reply</th>}
                 <th className="px-3 py-2 font-medium">Sent</th>
               </tr>
             </thead>
@@ -190,7 +206,7 @@ export function WhatsAppView({ stages, interviewers, viewer }: { stages: Stage[]
                       <div className="text-xs text-muted-foreground">{formatDateTime(r.read_at ?? r.delivered_at!)}</div>
                     )}
                   </td>
-                  <td className="max-w-80 px-3 py-2">
+                  {tracked && <td className="max-w-80 px-3 py-2">
                     {r.reply_text ? (
                       <>
                         <p className="line-clamp-3 rounded-lg bg-emerald-50 px-2 py-1 text-xs whitespace-pre-wrap text-emerald-950">{r.reply_text}</p>
@@ -202,7 +218,7 @@ export function WhatsAppView({ stages, interviewers, viewer }: { stages: Stage[]
                     ) : (
                       <span className="text-xs text-muted-foreground">–</span>
                     )}
-                  </td>
+                  </td>}
                   <td className="px-3 py-2 text-xs whitespace-nowrap text-muted-foreground">
                     {formatDateTime(r.created_at)}
                     {r.sender && <div>by {r.sender.full_name}</div>}

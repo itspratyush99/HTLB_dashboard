@@ -155,7 +155,7 @@ export function WhatsAppDialog({
             <MessageCircle className="size-5 text-emerald-600" /> Send on WhatsApp
           </DialogTitle>
           <DialogDescription>
-            {ids.length.toLocaleString("en-IN")} selected candidate{ids.length === 1 ? "" : "s"}. Sent through your AI Sensy API campaign; delivery, read and replies show up here afterwards.
+            {ids.length.toLocaleString("en-IN")} selected candidate{ids.length === 1 ? "" : "s"}. Sent through your AI Sensy API campaign. Every send is saved on the WhatsApp page and in each candidate&apos;s history.
           </DialogDescription>
         </DialogHeader>
 
@@ -257,7 +257,7 @@ export function WhatsAppDialog({
                 </p>
                 {done.moved && <p className="text-muted-foreground">{done.moved.count} moved from {done.moved.from} to {done.moved.to}.</p>}
                 {done.moveError && <p className="text-red-700">Messages were sent, but the tags couldn&apos;t be moved: {done.moveError}. Use Tag… to move them.</p>}
-                <p className="text-muted-foreground">Delivered, read and replies appear on the WhatsApp page as AI Sensy reports them.</p>
+                <p className="text-muted-foreground">Saved on the WhatsApp page. Replies arrive in AI Sensy&apos;s inbox.</p>
               </div>
             </div>
             {failed.length > 0 && (
