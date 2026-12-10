@@ -2,7 +2,7 @@
 
 export interface HistoryEvent {
   at: string;
-  kind: "added" | "stage_change" | "interviewer_change" | "export" | "tag_change" | "reschedule" | "candidate_added" | "email_sent";
+  kind: "added" | "stage_change" | "interviewer_change" | "export" | "tag_change" | "reschedule" | "candidate_added" | "email_sent" | "whatsapp_sent" | "whatsapp_reply";
   user_name: string | null;
   details: Record<string, unknown> | null;
   bulk_action_id: string | null;
@@ -26,6 +26,15 @@ export function describeEvent(e: HistoryEvent): { title: string; note?: string }
         title: d.mode === "resend" ? "Welcome email sent again" : "Welcome email sent",
         note: [s(d.to) ? `To ${d.to}` : null, d.loi_attached === true ? "with the Letter of Intent" : null].filter(Boolean).join(" · ") || undefined,
       };
+    case "whatsapp_sent":
+      return {
+        title: `WhatsApp sent: ${s(d.label) ?? s(d.campaign) ?? "campaign"}`,
+        note: [s(d.to) ? `To +${d.to}` : null, s(d.label) && s(d.campaign) ? `AI Sensy campaign ${d.campaign}` : null, e.bulk_size > 1 ? `Sent with ${e.bulk_size - 1} others` : null]
+          .filter(Boolean)
+          .join(" · ") || undefined,
+      };
+    case "whatsapp_reply":
+      return { title: "Replied on WhatsApp", note: s(d.text) ?? undefined };
     case "tag_change":
       return {
         title: `Tag ${s(d.from_tag) ?? "No tag"} → ${s(d.to_tag) ?? "No tag"}`,

@@ -1,7 +1,7 @@
 /**
  * Every update of the HTLB Candidate Tracker is named after a flower, in alphabetical order
  * (the way Android used sweets: Lollipop, KitKat…). Add the next release at the top.
- * Next names: Lotus, Marigold, Neelkamal, Orchid, Parijat, Rose, Sunflower, Tulip…
+ * Next names: Marigold, Neelkamal, Orchid, Parijat, Rose, Sunflower, Tulip…
  */
 export interface Release {
   name: string;
@@ -10,6 +10,16 @@ export interface Release {
 }
 
 export const RELEASES: Release[] = [
+  {
+    name: "Lotus",
+    date: "2026-12-10",
+    highlights: [
+      "Send on WhatsApp: select candidates and send your AI Sensy campaign straight from the tracker (no CSV)",
+      "Reminder campaigns are linked to tags: after sending, everyone AI Sensy accepted moves on (No tag → 72h → 48h → 24h → Hold)",
+      "Delivered, read, replies and failures come back from AI Sensy: new WhatsApp page, on each candidate and in the Activity Log",
+      "Settings → WhatsApp: campaign names, template values and a test send to your own number",
+    ],
+  },
   {
     name: "Kaner",
     date: "2026-12-07",
