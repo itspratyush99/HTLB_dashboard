@@ -249,10 +249,6 @@ describe("upload plan", () => {
 
 import { DEFAULT_SHORTLIST_RULES } from "./shortlist";
 
-// These rows were written for HOS ≥ 24 with a 12–24 band (Marigold). The band is off in the app now,
-// but the code path stays, so the tests switch it on explicitly.
-const BAND_RULES = { ...DEFAULT_SHORTLIST_RULES, minLakhs: { HOS: 24, ZBM: 5 }, reviewMinLakhs: { HOS: 12, ZBM: null } };
-
 describe("upload plan with shortlisting", () => {
   const csv =
     "Job Title,Name,Email ID,Phone Number,Current Location,Total Experience,Annual Salary\n" +
@@ -271,48 +267,47 @@ describe("upload plan with shortlisting", () => {
     { id: "a", role: "ZBM", name: "Zbm Dup But Low", name_norm: "zbm dup but low", email_norm: "dup@x.com", primary_phone: "9876543210", stage_name: "Shortlisted", created_at: "2026-11-01T00:00:00Z" },
   ];
 
+  // Defaults: HOS ≥ 20, ZBM ≥ 5, not Delhi NCR, no freshers, salary given.
+  const R = DEFAULT_SHORTLIST_RULES;
+  const rowOf = (name: string) => parse.rows.find((r) => r.candidate.name === name)!.rowNumber;
+
   it("imports only shortlisted people and lists the rest with reasons", () => {
-    const plan = buildPlan(parse, existing, {}, {}, BAND_RULES);
-    expect(plan.toImport.map((r) => r.parsed.candidate.name)).toEqual(["Hos Good", "Zbm Good"]);
+    const plan = buildPlan(parse, existing, {}, {}, R);
+    expect(plan.toImport.map((r) => r.parsed.candidate.name)).toEqual(["Hos Good", "Zbm Good", "Hos Band Top"]);
     expect(plan.notShortlistedRows.map((r) => [r.parsed.candidate.name, r.notShortlisted])).toEqual([
+      ["Hos Low", ["Salary 18 LPA (below 20 LPA)"]],
       ["Hos Ncr", ["Delhi NCR (Gurugram)"]],
       ["Zbm Fresher", ["Fresher"]],
       ["Zbm Noida Low", ["Salary 3 LPA (below 5 LPA)", "Delhi NCR (Noida)"]],
       ["Zbm Dup But Low", ["Salary 2 LPA (below 5 LPA)"]],
-      ["Hos Band Ncr", ["Salary 20 LPA (below 24 LPA)", "Delhi NCR (Noida)"]], // NCR is never in the band
-      ["Hos Under Band", ["Salary 10 LPA (below 24 LPA)"]],
+      ["Hos Band Ncr", ["Delhi NCR (Noida)"]],
+      ["Hos Under Band", ["Salary 10 LPA (below 20 LPA)"]],
     ]);
-    // HOS 12–24 LPA, not NCR, not freshers: listed apart, not imported until picked.
-    expect(plan.reviewRows.map((r) => r.parsed.candidate.name)).toEqual(["Hos Low", "Hos Band Top"]);
+    // "Salary only": the salary is the one reason (not NCR, not fresher, salary given).
+    expect(plan.reviewRows.map((r) => r.parsed.candidate.name)).toEqual(["Hos Low", "Zbm Dup But Low", "Hos Under Band"]);
     expect(plan.exactRows).toHaveLength(0); // not-shortlisted rows aren't duplicate-checked
-    expect(plan.counts).toMatchObject({ notShortlisted: 6, notShortlistedZbm: 3, notShortlistedHos: 3, review: 2, reviewPicked: 0 });
+    expect(plan.counts).toMatchObject({ notShortlisted: 7, notShortlistedZbm: 3, notShortlistedHos: 4, review: 3, reviewPicked: 0 });
     const req = toImportRequest(plan, parse, { name: "x.csv", size: 1 }, {}, "rules");
-    expect(req.candidates).toHaveLength(2);
-    // Upload History keeps everyone not imported, the unpicked band rows included.
-    expect(req.shortlist.notShortlisted).toHaveLength(8);
-    expect(req.shortlist.notShortlisted[0]).toMatchObject({ row: 3, name: "Hos Low", role: "HOS", location: "Pune", salary_lakhs: 18, reasons: ["Salary 18 LPA (below 24 LPA)", "In the review band, not picked"] });
+    expect(req.candidates).toHaveLength(3);
+    expect(req.shortlist.notShortlisted).toHaveLength(7);
+    expect(req.shortlist.notShortlisted[0]).toMatchObject({ row: 3, name: "Hos Low", role: "HOS", location: "Pune", salary_lakhs: 18, reasons: ["Salary 18 LPA (below 20 LPA)"] });
     expect(req.shortlist.picked).toEqual([]);
   });
-  it("review-band people picked by hand are imported with the rest", () => {
-    const hosLow = parse.rows.find((r) => r.candidate.name === "Hos Low")!.rowNumber;
-    const plan = buildPlan(parse, existing, {}, {}, BAND_RULES, { [hosLow]: true });
-    expect(plan.toImport.map((r) => r.parsed.candidate.name)).toEqual(["Hos Good", "Hos Low", "Zbm Good"]);
-    expect(plan.counts).toMatchObject({ review: 2, reviewPicked: 1, importHos: 2 });
+  it("salary-only people ticked by hand are imported with the rest (after the duplicate check)", () => {
+    const plan = buildPlan(parse, existing, {}, {}, R, { [rowOf("Hos Low")]: true, [rowOf("Zbm Dup But Low")]: true });
+    expect(plan.toImport.map((r) => r.parsed.candidate.name)).toEqual(["Hos Good", "Hos Low", "Zbm Good", "Hos Band Top"]);
+    expect(plan.exactRows.map((r) => r.parsed.candidate.name)).toEqual(["Zbm Dup But Low"]); // already in the tracker
+    expect(plan.counts).toMatchObject({ notShortlisted: 5, review: 3, reviewPicked: 2 });
     const req = toImportRequest(plan, parse, { name: "x.csv", size: 1 }, {}, "rules");
-    expect(req.shortlist.picked).toEqual([{ row: hosLow, name: "Hos Low", role: "HOS", salary_lakhs: 18 }]);
+    expect(req.shortlist.picked?.map((p) => p.name)).toEqual(["Hos Low", "Zbm Dup But Low"]);
     expect(req.shortlist.notShortlisted.map((r) => r.name)).not.toContain("Hos Low");
-    // Picks for rows outside the band do nothing.
-    const ncr = parse.rows.find((r) => r.candidate.name === "Hos Ncr")!.rowNumber;
-    expect(buildPlan(parse, existing, {}, {}, BAND_RULES, { [ncr]: true }).toImport).toHaveLength(2);
+    // Ticks on people turned away for another reason (Delhi NCR) do nothing.
+    expect(buildPlan(parse, existing, {}, {}, R, { [rowOf("Hos Ncr")]: true }).toImport).toHaveLength(3);
   });
-  it("the band can be switched off in Settings", () => {
-    const plan = buildPlan(parse, existing, {}, {}, { ...BAND_RULES, reviewMinLakhs: { HOS: null, ZBM: null } });
+  it("the pick-by-hand list can be switched off", () => {
+    const plan = buildPlan(parse, existing, {}, {}, { ...R, reviewMinLakhs: { HOS: null, ZBM: null } });
     expect(plan.reviewRows).toHaveLength(0);
-    expect(plan.counts.notShortlisted).toBe(8);
-    // The app's defaults now: HOS ≥ 20, no band. Hos Low (18) and Hos Band Top (23.5): 18 out, 23.5 in.
-    const now = buildPlan(parse, existing, {}, {}, DEFAULT_SHORTLIST_RULES);
-    expect(now.reviewRows).toHaveLength(0);
-    expect(now.toImport.map((r) => r.parsed.candidate.name)).toEqual(["Hos Good", "Zbm Good", "Hos Band Top"]);
+    expect(plan.counts.notShortlisted).toBe(7);
   });
   it("without rules everyone goes through, as before", () => {
     const plan = buildPlan(parse, existing, {}, {});
