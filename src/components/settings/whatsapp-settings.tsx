@@ -153,7 +153,8 @@ function Campaigns({ data, tagNames }: { data: WhatsAppSettingsData; tagNames: s
       description={
         <>
           In AI Sensy, make one <b>API campaign</b> per message (Campaigns → + Launch → API Campaign → pick the approved template → Set live), then type its exact
-          name here. Link it to a Shortlisted tag group: after sending, everyone AI Sensy accepts moves to the next tag (No tag → 72h → 48h → 24h → Hold).
+          name here. &quot;Picked for people tagged&quot; is the group whose selection picks this campaign automatically (e.g. the 48h message for people tagged 72h).
+          After any send, everyone AI Sensy accepts moves one tag on from their own tag (No tag → 72h → 48h → 24h → Hold); the send window lets you untick that.
           Fill each <code>{"{{1}}"}</code>, <code>{"{{2}}"}</code>… of the template in order. Different templates for ZBM and HOS? Click{" "}
           <b>Separate ZBM and HOS campaigns</b> below: each step gets a ZBM card and a HOS card, and each candidate gets their role&apos;s message.
         </>
@@ -177,9 +178,9 @@ function Campaigns({ data, tagNames }: { data: WhatsAppSettingsData; tagNames: s
                 <Input value={c.campaign} onChange={(e) => update(i, { campaign: e.target.value })} placeholder="exactly as in AI Sensy" className="font-mono text-xs" />
               </label>
               <label className="grid gap-1 text-xs font-medium">
-                Send to tag group
+                Picked for people tagged
                 <select className={selectCls} value={c.forTag ?? ""} onChange={(e) => update(i, { forTag: e.target.value || null })}>
-                  <option value="">Any (no tag move)</option>
+                  <option value="">Choose by hand</option>
                   {tagOptions.map((t) => (
                     <option key={t} value={t}>{t}</option>
                   ))}

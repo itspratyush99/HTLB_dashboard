@@ -28,6 +28,7 @@ import { logout } from "@/lib/logout";
 import { CURRENT_RELEASE } from "@/lib/releases";
 import { WhatsNew } from "@/components/whats-new";
 import { ThemeSwitch } from "@/components/theme-switch";
+import { ChristmasLights, ChristmasSubtitle, ChristmasToggle, ChristmasToggleButton, SantaHat } from "@/components/christmas";
 import { APP_NAME } from "@/lib/brand";
 import { cn } from "@/lib/utils";
 import type { Viewer } from "@/lib/viewer";
@@ -79,12 +80,17 @@ export function AppNav({ user, viewer }: Props) {
     <header className="glass glass-strong sticky top-0 z-40 rounded-none border-x-0 border-t-0 border-b-black/[0.06] pt-[env(safe-area-inset-top)] shadow-none">
       <div className="mx-auto flex h-14 max-w-[1600px] items-center gap-4 px-4">
         <Link href="/dashboard" className="flex shrink-0 items-center gap-2.5" aria-label={`${APP_NAME} home`}>
-          <span className="flex size-9 items-center justify-center overflow-hidden rounded-xl bg-white shadow-sm ring-1 ring-black/5">
-            <Image src="/brand/htlb-mark.png" alt="HTLB Systems logo" width={36} height={36} priority />
+          <span className="relative">
+            <span className="flex size-9 items-center justify-center overflow-hidden rounded-xl bg-white shadow-sm ring-1 ring-black/5">
+              <Image src="/brand/htlb-mark.png" alt="HTLB Systems logo" width={36} height={36} priority />
+            </span>
+            <SantaHat />
           </span>
           <span className="leading-tight">
             <span className="block text-[15px] font-semibold tracking-tight">HTLB</span>
-            <span className="block text-[11px] font-medium text-muted-foreground">Candidate Tracker</span>
+            <ChristmasSubtitle>
+              <span className="block text-[11px] font-medium text-muted-foreground">Candidate Tracker</span>
+            </ChristmasSubtitle>
           </span>
         </Link>
 
@@ -115,6 +121,7 @@ export function AppNav({ user, viewer }: Props) {
             <UserLabel user={user} viewer={viewer} />
             <DropdownMenuSeparator />
             <ThemeSwitch />
+            <ChristmasToggle />
             <DropdownMenuSeparator />
             <DropdownMenuItem onSelect={() => setWhatsNew(true)}>
               <Flower2 /> What&apos;s new · {CURRENT_RELEASE.name}
@@ -184,6 +191,7 @@ export function AppNav({ user, viewer }: Props) {
               <div className="mt-2 rounded-2xl bg-white/60 py-1">
                 <ThemeSwitch />
               </div>
+              <ChristmasToggleButton />
               <button
                 type="button"
                 onClick={() => {
@@ -199,6 +207,7 @@ export function AppNav({ user, viewer }: Props) {
         </DialogPrimitive.Root>
         <WhatsNew open={whatsNew} onOpenChange={setWhatsNew} />
       </div>
+      <ChristmasLights />
     </header>
   );
 }

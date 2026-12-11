@@ -15,7 +15,7 @@ import { cn } from "@/lib/utils";
 
 type Person = { id: string; role: string; name: string; primary_phone: string | null; stage_id: number; stage_name: string; interviewer_name: string | null; tag_id: number | null; tag_name: string | null };
 type Loaded = { people: Person[]; campaigns: WhatsAppCampaign[]; keySet: boolean };
-type Done = { results: SendOutcome[]; moved: { role: string; from: string; to: string; count: number }[]; moveError?: string };
+type Done = { results: SendOutcome[]; moved: { from: string; to: string; count: number }[]; moveError?: string };
 
 const ROLES = ["ZBM", "HOS"] as const;
 
@@ -47,6 +47,8 @@ export function WhatsAppDialog({
   const [loadError, setLoadError] = useState<string | null>(null);
   /** The campaign chosen for each role in the selection ("" = don't send to that role). */
   const [campaignByRole, setCampaignByRole] = useState<Record<string, string>>({});
+  /** After sending, move everyone AI Sensy accepted one tag on from their own tag (No tag → 72h → 48h → 24h → Hold). */
+  const [moveOn, setMoveOn] = useState(true);
   const [progress, setProgress] = useState<{ done: number; total: number } | null>(null);
   const [done, setDone] = useState<Done | null>(null);
   const [ids, setIds] = useState<string[]>([]);
@@ -81,7 +83,12 @@ export function WhatsAppDialog({
         const groups = new Set(mine.map((p) => (p.stage_id === shortlistedStageId ? (p.tag_name ?? "No tag") : `stage:${p.stage_id}`)));
         const only = groups.size === 1 ? [...groups][0] : undefined;
         const fitting = campaigns.filter((c) => campaignFitsRole(c, role));
-        const match = only && !only.startsWith("stage:") ? campaignForTag(campaigns, only, role) : undefined;
+        // Linked to the group they're in (as Settings intends), or else to the tag they move to next
+        // (a common way to fill in "Send to tag group": 48h message → "48h").
+        const groupTagId = only === "No tag" ? null : (tags.find((t) => t.name === only)?.id ?? undefined);
+        const after = groupTagId === undefined ? null : nextTag(tags, groupTagId);
+        const match =
+          only && !only.startsWith("stage:") ? (campaignForTag(campaigns, only, role) ?? (after ? campaignForTag(campaigns, after.name, role) : undefined)) : undefined;
         pick[role] = match?.id ?? (fitting.length === 1 ? fitting[0].id : "");
       }
       setCampaignByRole(pick);
@@ -101,12 +108,26 @@ export function WhatsAppDialog({
   const groups = rolesHere.map((role) => {
     const campaign = loaded?.campaigns.find((c) => c.id === campaignByRole[role] && campaignFitsRole(c, role));
     const send = plan.send.filter((p) => p.role === role);
-    const fromTag = campaign?.forTag ?? null;
-    const fromTagId = fromTag === "No tag" ? null : (tags.find((t) => t.name === fromTag)?.id ?? undefined);
-    const toTag = fromTag && fromTagId !== undefined ? nextTag(tags, fromTagId) : null;
-    const movable = new Set(send.filter((p) => toTag && p.stage_id === shortlistedStageId && (p.tag_name ?? "No tag") === fromTag).map((p) => p.id));
-    return { role, campaign, send, fromTag, toTag, movable, options: (loaded?.campaigns ?? []).filter((c) => campaignFitsRole(c, role)) };
+    return { role, campaign, send, options: (loaded?.campaigns ?? []).filter((c) => campaignFitsRole(c, role)) };
   });
+  /** Where each person goes after a send: the tag after their own (only in Shortlisted; Hold is the last). */
+  const moveTo = (p: Person) => (p.stage_id === shortlistedStageId ? nextTag(tags, p.tag_id) : null);
+  const moves = new Map<string, { from: string; to: string; count: number }>();
+  let stays = 0;
+  for (const g of groups) {
+    if (!g.campaign) continue;
+    for (const p of g.send) {
+      const to = moveTo(p);
+      if (!to) {
+        stays++;
+        continue;
+      }
+      const key = `${p.tag_name ?? "No tag"}→${to.name}`;
+      const m = moves.get(key) ?? { from: p.tag_name ?? "No tag", to: to.name, count: 0 };
+      m.count++;
+      moves.set(key, m);
+    }
+  }
   const sending_ = groups.filter((g) => g.campaign);
   const toSend = sending_.reduce((n, g) => n + g.send.length, 0);
 
@@ -140,12 +161,23 @@ export function WhatsAppDialog({
         setProgress({ done, total: toSend });
       }
       results.push(...mine);
-      // Move this role's accepted ones on to the next tag.
-      const accepted = mine.filter((r) => r.ok && g.movable.has(r.id)).map((r) => r.id);
-      if (accepted.length && g.toTag) {
-        const { data, error } = await supabase.rpc("set_shortlist_tag", { p_ids: accepted, p_tag_id: g.toTag.id });
+    }
+    // Move everyone AI Sensy accepted one tag on from their own tag, one call per destination tag.
+    if (moveOn) {
+      const byTarget = new Map<number, { ids: string[]; to: string; from: Set<string> }>();
+      const okIds = new Set(results.filter((r) => r.ok).map((r) => r.id));
+      for (const p of people) {
+        const to = okIds.has(p.id) ? moveTo(p) : null;
+        if (!to) continue;
+        const b = byTarget.get(to.id) ?? { ids: [], to: to.name, from: new Set<string>() };
+        b.ids.push(p.id);
+        b.from.add(p.tag_name ?? "No tag");
+        byTarget.set(to.id, b);
+      }
+      for (const [tagId, b] of byTarget) {
+        const { data, error } = await supabase.rpc("set_shortlist_tag", { p_ids: b.ids, p_tag_id: tagId });
         if (error) moveError = error.message;
-        else moved.push({ role: g.role, from: g.fromTag!, to: g.toTag.name, count: (data as { changed: number }).changed });
+        else moved.push({ from: [...b.from].join(" / "), to: b.to, count: (data as { changed: number }).changed });
       }
     }
     const sentCount = results.filter((r) => r.ok).length;
@@ -242,18 +274,27 @@ export function WhatsAppDialog({
                         ))}
                       </p>
                     )}
-                    {g.toTag && g.movable.size > 0 ? (
-                      <p className="text-xs">
-                        Afterwards, the <b>{g.movable.size}</b> that AI Sensy accepts move from <b>{g.fromTag}</b> to <b>{g.toTag.name}</b> automatically.
-                        {g.send.length - g.movable.size > 0 && <span className="text-muted-foreground"> {g.send.length - g.movable.size} not tagged {g.fromTag} keep their tag.</span>}
-                      </p>
-                    ) : (
-                      <p className="text-xs text-muted-foreground">No tag changes with this campaign.</p>
-                    )}
+
                   </div>
                 )}
               </div>
             ))}
+
+            {toSend > 0 && (moves.size > 0 || stays > 0) && (
+              <label className="flex items-start gap-2 rounded-md border p-3 text-sm">
+                <input type="checkbox" className="mt-0.5 size-4 accent-[#1f4d36]" checked={moveOn} disabled={sending} onChange={(e) => setMoveOn(e.target.checked)} />
+                <span>
+                  <b>Move them to the next tag</b> after sending (only those AI Sensy accepts):{" "}
+                  {[...moves.values()].map((m, i) => (
+                    <span key={i}>
+                      {i > 0 && ", "}
+                      {m.from} → <b>{m.to}</b> ({m.count})
+                    </span>
+                  ))}
+                  {stays > 0 && <span className="text-muted-foreground">{moves.size ? "; " : ""}{stays} stay (Hold or not in Shortlisted)</span>}
+                </span>
+              </label>
+            )}
 
             {plan.skipped.length > 0 && (
               <details className="rounded-md border border-amber-200 bg-amber-50 p-2 text-sm">
@@ -294,8 +335,8 @@ export function WhatsAppDialog({
                   {done.results.filter((r) => r.ok).length} sent{failed.length > 0 && <span className="text-red-700"> · {failed.length} not sent</span>}
                 </p>
                 {done.moved.map((m) => (
-                  <p key={m.role} className="text-muted-foreground">
-                    {m.count} {done.moved.length > 1 ? `${m.role} ` : ""}moved from {m.from} to {m.to}.
+                  <p key={m.to} className="text-muted-foreground">
+                    {m.count} moved from {m.from} to {m.to}.
                   </p>
                 ))}
                 {done.moveError && <p className="text-red-700">Messages were sent, but the tags couldn&apos;t be moved: {done.moveError}. Use Tag… to move them.</p>}

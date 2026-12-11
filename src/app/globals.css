@@ -199,3 +199,49 @@
 
 /* Email / LOI previews show exactly what the candidate gets: always light. */
 .dark .keep-light { color-scheme: light; }
+
+/* ---------------------------------------------------------------- Christmas theme (optional, see christmas.tsx) */
+.xmas-flake {
+  position: absolute;
+  top: -12px;
+  border-radius: 9999px;
+  background: #b9c7d8; /* soft blue-grey: visible on the cream background */
+  box-shadow: 0 0 2px rgba(255, 255, 255, 0.9);
+  animation-name: xmas-fall;
+  animation-timing-function: linear;
+  animation-iteration-count: infinite;
+  will-change: transform;
+}
+.dark .xmas-flake { background: #f1f5f9; box-shadow: 0 0 4px rgba(255, 255, 255, 0.6); }
+@keyframes xmas-fall {
+  from { transform: translate3d(0, 0, 0); }
+  to { transform: translate3d(var(--drift, 0px), 105vh, 0); }
+}
+.xmas-lights::before {
+  content: "";
+  position: absolute;
+  left: 0;
+  right: 0;
+  top: 2px;
+  height: 1px;
+  background: rgba(31, 77, 54, 0.35); /* the wire */
+}
+.xmas-bulb {
+  position: relative;
+  width: 5px;
+  height: 8px;
+  border-radius: 50% 50% 50% 50% / 60% 60% 40% 40%;
+  box-shadow: 0 0 6px 1px currentColor;
+  animation: xmas-twinkle 2.6s ease-in-out infinite;
+}
+@keyframes xmas-twinkle {
+  0%, 100% { opacity: 1; }
+  50% { opacity: 0.35; box-shadow: none; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .xmas-snow { display: none; }
+  .xmas-bulb { animation: none; }
+}
+@media print {
+  .xmas-snow, .xmas-lights { display: none; }
+}

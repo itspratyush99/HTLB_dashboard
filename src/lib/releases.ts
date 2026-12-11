@@ -1,7 +1,7 @@
 /**
  * Every update of the HTLB Candidate Tracker is named after a flower, in alphabetical order
  * (the way Android used sweets: Lollipop, KitKat…). Add the next release at the top.
- * Next names: Neelkamal, Orchid, Parijat, Rose, Sunflower, Tulip…
+ * Next names: Orchid, Parijat, Rose, Sunflower, Tulip…
  */
 export interface Release {
   name: string;
@@ -10,6 +10,15 @@ export interface Release {
 }
 
 export const RELEASES: Release[] = [
+  {
+    name: "Neelkamal",
+    date: "2026-12-11",
+    highlights: [
+      "Christmas theme: light snow, a Santa hat and lights. Switch it off or on from your profile menu",
+      "WhatsApp: after sending, everyone accepted moves one tag on from their own tag (72h → 48h → 24h → Hold), whatever the campaign setting",
+      "Shortlisting: HOS minimum 20 LPA; the pick-by-hand salary range is gone",
+    ],
+  },
   {
     name: "Marigold",
     date: "2026-12-11",

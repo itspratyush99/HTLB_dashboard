@@ -6,27 +6,21 @@ const c = (o: Partial<{ salary_lakhs: number | null; current_location: string | 
 });
 
 describe("shortlisting", () => {
-  it("HOS needs at least 24 LPA", () => {
+  it("HOS above the 20 LPA cap is fine", () => {
     expect(shortlistReasons(c({ salary_lakhs: 30 }), "HOS", R)).toEqual([]);
     expect(shortlistReasons(c({ salary_lakhs: 24 }), "HOS", R)).toEqual([]);
-    expect(shortlistReasons(c({ salary_lakhs: 23.9 }), "HOS", R)).toEqual(["Salary 23.9 LPA (below 24 LPA)"]);
   });
   it("ZBM needs at least 5 LPA", () => {
     expect(shortlistReasons(c({ salary_lakhs: 5 }), "ZBM", R)).toEqual([]);
     expect(shortlistReasons(c({ salary_lakhs: 4.6 }), "ZBM", R)).toEqual(["Salary 4.6 LPA (below 5 LPA)"]);
   });
-  it("HOS 12–24 LPA is the review band (only when salary is the one problem)", () => {
-    expect(inReviewBand(c({ salary_lakhs: 12 }), "HOS", R)).toBe(true);
-    expect(inReviewBand(c({ salary_lakhs: 23.9 }), "HOS", R)).toBe(true);
-    expect(inReviewBand(c({ salary_lakhs: 24 }), "HOS", R)).toBe(false); // shortlisted outright
-    expect(inReviewBand(c({ salary_lakhs: 11.9 }), "HOS", R)).toBe(false);
-    expect(inReviewBand(c({ salary_lakhs: 15, current_location: "Gurgaon" }), "HOS", R)).toBe(false);
-    expect(inReviewBand(c({ salary_lakhs: 15, total_exp_text: "Fresher", total_exp_months: 0 }), "HOS", R)).toBe(false);
-    expect(inReviewBand(c({ salary_lakhs: null }), "HOS", R)).toBe(false);
-    expect(inReviewBand(c({ salary_lakhs: 4 }), "ZBM", R)).toBe(false); // ZBM has no band by default
-    expect(inReviewBand(c({ salary_lakhs: 15 }), "HOS", { ...R, enabled: false })).toBe(false);
-    expect(reviewBandLabel(R, "HOS")).toBe("HOS 12–24 LPA");
-    expect(reviewBandLabel(R, "ZBM")).toBeNull();
+  it("HOS needs at least 20 LPA; nothing below it is kept for picking by hand", () => {
+    expect(shortlistReasons(c({ salary_lakhs: 20 }), "HOS", R)).toEqual([]);
+    expect(shortlistReasons(c({ salary_lakhs: 19.5 }), "HOS", R)).toEqual(["Salary 19.5 LPA (below 20 LPA)"]);
+    expect(inReviewBand(c({ salary_lakhs: 15 }), "HOS", R)).toBe(false);
+    expect(reviewBandLabel(R, "HOS")).toBeNull();
+    // A band saved in Settings while it existed (Marigold) is ignored.
+    expect(readShortlistRules({ reviewMinLakhs: { HOS: 12, ZBM: null } }).reviewMinLakhs).toEqual({ HOS: null, ZBM: null });
   });
   it("no salary = not shortlisted (setting)", () => {
     expect(shortlistReasons(c({ salary_lakhs: null }), "ZBM", R)).toEqual(["Salary not given"]);
@@ -49,15 +43,13 @@ describe("shortlisting", () => {
   });
   it("lists every reason", () => {
     expect(shortlistReasons(c({ salary_lakhs: 10, current_location: "Noida", total_exp_months: 0 }), "HOS", R)).toEqual([
-      "Salary 10 LPA (below 24 LPA)", "Delhi NCR (Noida)", "Fresher",
+      "Salary 10 LPA (below 20 LPA)", "Delhi NCR (Noida)", "Fresher",
     ]);
   });
   it("rules can be switched off and read from Settings", () => {
     expect(shortlistReasons(c({ salary_lakhs: 1 }), "HOS", { ...R, enabled: false })).toEqual([]);
     expect(readShortlistRules(null)).toEqual(R);
-    expect(readShortlistRules({ minLakhs: { HOS: 30 }, excludedPlaces: ["Pune"] })).toMatchObject({ minLakhs: { HOS: 30, ZBM: 5 }, excludedPlaces: ["Pune"], enabled: true, reviewMinLakhs: { HOS: 12, ZBM: null } });
-    // Rules saved before the band existed get the default band; a saved "off" stays off.
-    expect(readShortlistRules({ reviewMinLakhs: { HOS: null, ZBM: 3 } }).reviewMinLakhs).toEqual({ HOS: null, ZBM: 3 });
-    expect(describeRules(R)).toBe("HOS ≥ 24 LPA · ZBM ≥ 5 LPA · not Delhi NCR · no freshers · salary must be given · HOS 12–24 LPA listed to pick by hand");
+    expect(readShortlistRules({ minLakhs: { HOS: 30 }, excludedPlaces: ["Pune"] })).toMatchObject({ minLakhs: { HOS: 30, ZBM: 5 }, excludedPlaces: ["Pune"], enabled: true });
+    expect(describeRules(R)).toBe("HOS ≥ 20 LPA · ZBM ≥ 5 LPA · not Delhi NCR · no freshers · salary must be given");
   });
 });

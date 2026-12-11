@@ -249,6 +249,10 @@ describe("upload plan", () => {
 
 import { DEFAULT_SHORTLIST_RULES } from "./shortlist";
 
+// These rows were written for HOS ≥ 24 with a 12–24 band (Marigold). The band is off in the app now,
+// but the code path stays, so the tests switch it on explicitly.
+const BAND_RULES = { ...DEFAULT_SHORTLIST_RULES, minLakhs: { HOS: 24, ZBM: 5 }, reviewMinLakhs: { HOS: 12, ZBM: null } };
+
 describe("upload plan with shortlisting", () => {
   const csv =
     "Job Title,Name,Email ID,Phone Number,Current Location,Total Experience,Annual Salary\n" +
@@ -268,7 +272,7 @@ describe("upload plan with shortlisting", () => {
   ];
 
   it("imports only shortlisted people and lists the rest with reasons", () => {
-    const plan = buildPlan(parse, existing, {}, {}, DEFAULT_SHORTLIST_RULES);
+    const plan = buildPlan(parse, existing, {}, {}, BAND_RULES);
     expect(plan.toImport.map((r) => r.parsed.candidate.name)).toEqual(["Hos Good", "Zbm Good"]);
     expect(plan.notShortlistedRows.map((r) => [r.parsed.candidate.name, r.notShortlisted])).toEqual([
       ["Hos Ncr", ["Delhi NCR (Gurugram)"]],
@@ -291,7 +295,7 @@ describe("upload plan with shortlisting", () => {
   });
   it("review-band people picked by hand are imported with the rest", () => {
     const hosLow = parse.rows.find((r) => r.candidate.name === "Hos Low")!.rowNumber;
-    const plan = buildPlan(parse, existing, {}, {}, DEFAULT_SHORTLIST_RULES, { [hosLow]: true });
+    const plan = buildPlan(parse, existing, {}, {}, BAND_RULES, { [hosLow]: true });
     expect(plan.toImport.map((r) => r.parsed.candidate.name)).toEqual(["Hos Good", "Hos Low", "Zbm Good"]);
     expect(plan.counts).toMatchObject({ review: 2, reviewPicked: 1, importHos: 2 });
     const req = toImportRequest(plan, parse, { name: "x.csv", size: 1 }, {}, "rules");
@@ -299,12 +303,16 @@ describe("upload plan with shortlisting", () => {
     expect(req.shortlist.notShortlisted.map((r) => r.name)).not.toContain("Hos Low");
     // Picks for rows outside the band do nothing.
     const ncr = parse.rows.find((r) => r.candidate.name === "Hos Ncr")!.rowNumber;
-    expect(buildPlan(parse, existing, {}, {}, DEFAULT_SHORTLIST_RULES, { [ncr]: true }).toImport).toHaveLength(2);
+    expect(buildPlan(parse, existing, {}, {}, BAND_RULES, { [ncr]: true }).toImport).toHaveLength(2);
   });
   it("the band can be switched off in Settings", () => {
-    const plan = buildPlan(parse, existing, {}, {}, { ...DEFAULT_SHORTLIST_RULES, reviewMinLakhs: { HOS: null, ZBM: null } });
+    const plan = buildPlan(parse, existing, {}, {}, { ...BAND_RULES, reviewMinLakhs: { HOS: null, ZBM: null } });
     expect(plan.reviewRows).toHaveLength(0);
     expect(plan.counts.notShortlisted).toBe(8);
+    // The app's defaults now: HOS ≥ 20, no band. Hos Low (18) and Hos Band Top (23.5): 18 out, 23.5 in.
+    const now = buildPlan(parse, existing, {}, {}, DEFAULT_SHORTLIST_RULES);
+    expect(now.reviewRows).toHaveLength(0);
+    expect(now.toImport.map((r) => r.parsed.candidate.name)).toEqual(["Hos Good", "Zbm Good", "Hos Band Top"]);
   });
   it("without rules everyone goes through, as before", () => {
     const plan = buildPlan(parse, existing, {}, {});
