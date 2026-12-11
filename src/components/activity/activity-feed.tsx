@@ -189,7 +189,7 @@ function Entry({ g, onOpenCandidate }: { g: Group; onOpenCandidate: (id: string)
   } else if (g.action === "email_sent") {
     text = (
       <>
-        {who} {d.mode === "resend" ? "sent the welcome email again to" : "sent the welcome email to"} {singleName}
+        {who} sent the {d.kind === "assessment" ? "assessment" : "welcome"} email{d.mode === "resend" ? " again" : ""} to {singleName}
         {str(d.to) ? <> ({str(d.to)})</> : null}
         {d.loi_attached === true ? <> with the <b>Letter of Intent</b></> : null}
       </>

@@ -1,3 +1,17 @@
+Welcome to HTLB Systems, Vaarun!
+Dear Vaarun,
+
+Congratulations! On behalf of everyone at HTLB Systems, we are pleased to welcome you as our new Head of State (HOS) in the Sales team.
+
+Joining date: 5 December 2026
+Reporting time: 10:00 AM
+Reporting to: Pratyush
+Location: Gurugram
+
+Warm regards,
+Umer Rehman
+Senior HR, HTLB Systems
++91 92177 33489 | recruitments@htlbsystems.com | https://htlbsystems.com
 <!DOCTYPE html>
 <html lang="en" xmlns="http://www.w3.org/1999/xhtml">
 <head>
@@ -39,23 +53,23 @@
 
   <!-- ===== HEADER BANNER: animated GIF + name strip + gold line ===== -->
   <tr><td style="padding:0; background:#0F2B24;">
-    <img src="{{IMG_BANNER}}" width="390" height="139" alt="HTLB Systems — Welcome to the team. Congratulations," style="display:block; width:100%; max-width:640px; height:auto; border:0;">
+    <img src="https://htlbsystems.com/email/htlb-banner.gif" width="390" height="139" alt="HTLB Systems — Welcome to the team. Congratulations," style="display:block; width:100%; max-width:640px; height:auto; border:0;">
   </td></tr>
   <!-- The name is a picture: mail apps recolour text in dark mode (Gmail on iPhone turned it black) but never pictures.
        The alt text keeps the name readable when pictures are off. -->
-  <tr><td bgcolor="#0F2B24" {{STRIP_BG_ATTR}}style="{{STRIP_BG_STYLE}}background-color:#0F2B24; padding:0; line-height:0; font-size:0;">
-    <img src="{{NAME_IMG}}" width="390" height="{{NAME_IMG_HEIGHT}}" alt="{{FULL_NAME}}." style="display:block; width:100%; max-width:640px; height:auto; border:0; font-family:Lora, Georgia, 'Times New Roman', serif; font-weight:700; font-size:24px; line-height:1.2; color:#FFFFFF;">
+  <tr><td bgcolor="#0F2B24" background="https://htlbsystems.com/email/htlb-strip.png" style="background-image:url('https://htlbsystems.com/email/htlb-strip.png'); background-color:#0F2B24; padding:0; line-height:0; font-size:0;">
+    <img src="https://example.com/name.png" width="390" height="44" alt="Vaarun Gandhi." style="display:block; width:100%; max-width:640px; height:auto; border:0; font-family:Lora, Georgia, 'Times New Roman', serif; font-weight:700; font-size:24px; line-height:1.2; color:#FFFFFF;">
   </td></tr>
   <tr><td style="padding:0; line-height:0; font-size:0;">
-    <img src="{{IMG_LINE}}" width="390" height="6" alt="" style="display:block; width:100%; max-width:640px; height:6px; border:0;">
+    <img src="https://htlbsystems.com/email/htlb-line.png" width="390" height="6" alt="" style="display:block; width:100%; max-width:640px; height:6px; border:0;">
   </td></tr>
 
   <!-- ===== BODY (with watermark) ===== -->
-  <tr><td {{WM_ATTR}}style="{{WM_STYLE}}padding:0;">
+  <tr><td background="https://htlbsystems.com/email/htlb-watermark.png" style="background-image:url('https://htlbsystems.com/email/htlb-watermark.png'); background-repeat:no-repeat; background-position:center center; background-size:80% auto; padding:0;">
   <table role="presentation" width="100%" cellpadding="0" cellspacing="0">
   <tr><td class="pad" style="padding:36px 48px 0 48px; font-size:16px; line-height:1.7; color:#33433E;">
-    <p style="margin:0 0 16px;">Dear {{FIRST_NAME}},</p>
-    <p style="margin:0 0 16px;">On behalf of everyone at HTLB Systems, it gives us great pleasure to welcome you as our new <b style="color:#0F2B24;">{{ROLE}}</b> in the <b style="color:#0F2B24;">{{DEPARTMENT}}</b> team.</p>
+    <p style="margin:0 0 16px;">Dear Vaarun,</p>
+    <p style="margin:0 0 16px;">On behalf of everyone at HTLB Systems, it gives us great pleasure to welcome you as our new <b style="color:#0F2B24;">Head of State (HOS)</b> in the <b style="color:#0F2B24;">Sales</b> team.</p>
     <p style="margin:0;">At HTLB Systems, we study how the world’s greatest investors build wealth — through patience, conviction and disciplined research. We believe careers grow the same way, and we are glad you have chosen to build yours with us.</p>
   </td></tr>
 
@@ -65,14 +79,14 @@
     <table role="presentation" width="100%" cellpadding="0" cellspacing="0">
       <tr><td colspan="2" style="padding:22px 26px 4px; font-family:Lora, Georgia, serif; font-weight:700; font-size:19px; color:#0F2B24;">Your joining details</td></tr>
       <tr>
-        <td class="col" width="50%" valign="top" style="padding:12px 26px;"><div style="font-size:11px; letter-spacing:2px; text-transform:uppercase; color:#8A6A2B; font-weight:600;">Joining date</div><div style="font-size:16px; font-weight:500; color:#1C2A26; padding-top:4px;">{{JOINING_DATE}}</div></td>
-        <td class="col" width="50%" valign="top" style="padding:12px 26px;"><div style="font-size:11px; letter-spacing:2px; text-transform:uppercase; color:#8A6A2B; font-weight:600;">Reporting time</div><div style="font-size:16px; font-weight:500; color:#1C2A26; padding-top:4px;">{{REPORTING_TIME}}</div></td>
+        <td class="col" width="50%" valign="top" style="padding:12px 26px;"><div style="font-size:11px; letter-spacing:2px; text-transform:uppercase; color:#8A6A2B; font-weight:600;">Joining date</div><div style="font-size:16px; font-weight:500; color:#1C2A26; padding-top:4px;">5 December 2026</div></td>
+        <td class="col" width="50%" valign="top" style="padding:12px 26px;"><div style="font-size:11px; letter-spacing:2px; text-transform:uppercase; color:#8A6A2B; font-weight:600;">Reporting time</div><div style="font-size:16px; font-weight:500; color:#1C2A26; padding-top:4px;">10:00 AM</div></td>
       </tr>
       <tr>
-        <td class="col" width="50%" valign="top" style="padding:12px 26px;"><div style="font-size:11px; letter-spacing:2px; text-transform:uppercase; color:#8A6A2B; font-weight:600;">Reporting to</div><div style="font-size:16px; font-weight:500; color:#1C2A26; padding-top:4px;">{{MANAGER}}</div></td>
-        <td class="col" width="50%" valign="top" style="padding:12px 26px;"><div style="font-size:11px; letter-spacing:2px; text-transform:uppercase; color:#8A6A2B; font-weight:600;">Employee ID</div><div style="font-size:16px; font-weight:500; color:#1C2A26; padding-top:4px;">{{EMPLOYEE_ID}}</div></td>
+        <td class="col" width="50%" valign="top" style="padding:12px 26px;"><div style="font-size:11px; letter-spacing:2px; text-transform:uppercase; color:#8A6A2B; font-weight:600;">Reporting to</div><div style="font-size:16px; font-weight:500; color:#1C2A26; padding-top:4px;">Pratyush</div></td>
+        <td class="col" width="50%" valign="top" style="padding:12px 26px;"><div style="font-size:11px; letter-spacing:2px; text-transform:uppercase; color:#8A6A2B; font-weight:600;">Employee ID</div><div style="font-size:16px; font-weight:500; color:#1C2A26; padding-top:4px;">HTLB-0616</div></td>
       </tr>
-      <tr><td colspan="2" style="padding:12px 26px 22px;"><div style="font-size:11px; letter-spacing:2px; text-transform:uppercase; color:#8A6A2B; font-weight:600;">Location</div><div style="font-size:16px; font-weight:500; color:#1C2A26; padding-top:4px;">{{LOCATION}}</div></td></tr>
+      <tr><td colspan="2" style="padding:12px 26px 22px;"><div style="font-size:11px; letter-spacing:2px; text-transform:uppercase; color:#8A6A2B; font-weight:600;">Location</div><div style="font-size:16px; font-weight:500; color:#1C2A26; padding-top:4px;">Gurugram</div></td></tr>
     </table>
     </td></tr></table>
   </td></tr>
@@ -93,9 +107,9 @@
   <!-- ===== BUTTONS ===== -->
   <tr><td class="pad" style="padding:32px 48px 0 48px;">
     <table role="presentation" class="btns" cellpadding="0" cellspacing="0"><tr>
-      <td class="btn" align="center" style="border-radius:6px; background:#C8A15A;"><a href="{{BUTTON1_LINK}}" style="display:block; padding:14px 26px; font-family:Inter, Arial, sans-serif; font-weight:600; font-size:15px; color:#14130E;">{{BUTTON1_TEXT}}</a></td>
+      <td class="btn" align="center" style="border-radius:6px; background:#C8A15A;"><a href="https://htlbsystems.com" style="display:block; padding:14px 26px; font-family:Inter, Arial, sans-serif; font-weight:600; font-size:15px; color:#14130E;">Visit our Panel</a></td>
       <td class="btn-gap" width="12" style="width:12px;"></td>
-      <td class="btn" align="center" style="border-radius:6px; border:1.5px solid #0F2B24;"><a href="{{BUTTON2_LINK}}" style="display:block; padding:13px 26px; font-family:Inter, Arial, sans-serif; font-weight:600; font-size:15px; color:#0F2B24;">{{BUTTON2_TEXT}}</a></td>
+      <td class="btn" align="center" style="border-radius:6px; border:1.5px solid #0F2B24;"><a href="https://www.youtube.com/@HedgeTradings" style="display:block; padding:13px 26px; font-family:Inter, Arial, sans-serif; font-weight:600; font-size:15px; color:#0F2B24;">HTLB Researches</a></td>
     </tr></table>
   </td></tr>
 
@@ -111,21 +125,21 @@
 
   <!-- ===== SIGN-OFF ===== -->
   <tr><td class="pad" style="padding:32px 48px 40px 48px; font-size:16px; line-height:1.6; color:#33433E;">
-    <p style="margin:0 0 16px;">We look forward to seeing you on {{JOINING_DATE}}. If you have any questions before then, simply reply to this email.</p>
+    <p style="margin:0 0 16px;">We look forward to seeing you on 5 December 2026. If you have any questions before then, simply reply to this email.</p>
     <div>Warm regards,</div>
-    <div style="font-family:Lora, Georgia, serif; font-weight:700; font-size:18px; color:#0F2B24;">{{SENDER_NAME}}</div>
-    <div style="font-size:14px; color:#55655F;">{{SENDER_TITLE}}, HTLB Systems</div>
+    <div style="font-family:Lora, Georgia, serif; font-weight:700; font-size:18px; color:#0F2B24;">Umer Rehman</div>
+    <div style="font-size:14px; color:#55655F;">Senior HR, HTLB Systems</div>
   </td></tr>
   </table>
   </td></tr>
 
   <!-- ===== FOOTER (image + text) ===== -->
   <tr><td style="padding:0;">
-    <a href="https://htlbsystems.com"><img src="{{IMG_FOOTER}}" width="390" height="91" alt="HTLB Systems — Enriching Knowledge, Empowering Nation" style="display:block; width:100%; max-width:640px; height:auto; border:0;"></a>
+    <a href="https://htlbsystems.com"><img src="https://htlbsystems.com/email/htlb-footer.png" width="390" height="91" alt="HTLB Systems — Enriching Knowledge, Empowering Nation" style="display:block; width:100%; max-width:640px; height:auto; border:0;"></a>
   </td></tr>
   <tr><td class="pad" style="padding:20px 48px 8px 48px; font-size:14px; line-height:1.8; color:#33433E;">
-    {{COMPANY_PHONE}} &nbsp;·&nbsp; <a href="mailto:{{COMPANY_EMAIL}}" style="color:#33433E;">{{COMPANY_EMAIL}}</a><br>
-    {{COMPANY_ADDRESS}} &nbsp;·&nbsp; <a href="https://htlbsystems.com" style="color:#8A6A2B; font-weight:600;">htlbsystems.com</a>
+    +91 92177 33489 &nbsp;·&nbsp; <a href="mailto:recruitments@htlbsystems.com" style="color:#33433E;">recruitments@htlbsystems.com</a><br>
+    Gurugram, Haryana 122009 &nbsp;·&nbsp; <a href="https://htlbsystems.com" style="color:#8A6A2B; font-weight:600;">htlbsystems.com</a>
   </td></tr>
   <tr><td class="pad" style="padding:6px 48px 32px 48px; font-size:11px; line-height:1.6; color:#6B7A74;">
     This email and its contents are confidential and intended only for the named recipient.

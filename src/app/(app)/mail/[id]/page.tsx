@@ -22,6 +22,7 @@ export default async function ComposeMailPage({ params }: { params: Promise<{ id
       .from("candidate_emails")
       .select("id, mode, to_address, cc, subject, status, error, loi_attached, created_at, sender:profiles!candidate_emails_sent_by_fkey(full_name)")
       .eq("candidate_id", id)
+      .eq("kind", "welcome")
       .order("created_at", { ascending: false }),
     supabase.from("stages").select("id, name, color, position, requires_interviewer, is_default").order("position"),
     supabase.from("interviewers").select("id, name, color, is_active").order("name"),

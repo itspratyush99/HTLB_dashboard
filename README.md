@@ -272,6 +272,8 @@ The **Mail** page sends each selected candidate a branded welcome email with the
 6. **In Vercel** (and `.env.local` for testing on your computer) add `MAIL_APPS_SCRIPT_URL` = that URL and `MAIL_APPS_SCRIPT_SECRET` = the secret, then redeploy.
 7. **Check:** open **Mail → Check mail service**. It shows which account sends and how many emails are left today.
 
+**Assessment email (HR account):** run `supabase/migrations/0019_email_types.sql`, then repeat steps 1–6 signed in as **hr@htlbsystems.com**, adding `MAIL_HR_APPS_SCRIPT_URL` and `MAIL_HR_APPS_SCRIPT_SECRET`. Each role's job description PDF (`src/lib/mail/assets/jd-ZBM.pdf`, `jd-HOS.pdf`) is attached as is; extra text can be added in **Settings → Email content**. Send from a candidate's panel → **Assessment email**. A normal Gmail account sends about 100 a day. Preview deployments never send unless `EMAIL_DRY_RUN=false`.
+
 **Who can send:** admins always. An admin can allow anyone else in **Settings → Team users → Mail → Can send**. Senders never need the recruitment Gmail's password: the emails go out from the account that runs the script, and the log records which dashboard user sent each one.
 
 **Daily routine:**
@@ -298,7 +300,7 @@ Every send (and every failure, with the reason) is kept in the candidate's email
 Without a tunnel, sending stops with a message saying so (previews still work).
 
 **Changing things:**
-- **Email design:** `src/lib/mail/templates/welcome-email.html`. Keep the Gmail fixes in it.
+- **Email design:** `src/lib/mail/templates/`: `layout.html` is shared; each email type has its own `*.content.html` and `*.closing.html`. Keep the Gmail fixes in them.
 - **Letter wording:** `src/lib/mail/loi.ts`, in `LOI_CONTENT`.
 - **Default figures per role:** `LOI_DEFAULTS` in the same file. The **HOS** letter is a first draft based on the ZBM sample, so check it before sending HOS letters.
 - **Company phone, links and role titles:** `src/lib/mail/config.ts`.

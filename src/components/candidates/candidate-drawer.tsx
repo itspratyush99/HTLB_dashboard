@@ -17,6 +17,7 @@ import { Dialog, DialogDescription, DialogTitle, SheetContent } from "@/componen
 import { DeleteDialog } from "./delete-dialog";
 import { InterviewerDialog, MoveDialog } from "./move-dialog";
 import type { Viewer } from "@/lib/viewer";
+import Link from "next/link";
 
 type Detail = CandidateRow & {
   raw: Record<string, string | null>;
@@ -131,6 +132,11 @@ export function CandidateDrawer({
                   <Button size="sm" variant="outline" disabled={reschedSaving} onClick={toggleRescheduled}>
                     {reschedSaving ? <Loader2 className="animate-spin" /> : <CalendarClock />}
                     {detail.rescheduled ? "Remove Rescheduled" : "Mark Rescheduled"}
+                  </Button>
+                )}
+                {viewer?.canSendEmail && (
+                  <Button size="sm" variant="outline" asChild>
+                    <Link href={`/mail/${detail.id}/assessment`}><Mail /> Assessment email</Link>
                   </Button>
                 )}
                 {detail.profile_url && (

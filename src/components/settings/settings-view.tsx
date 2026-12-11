@@ -17,6 +17,8 @@ import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, D
 import { Input } from "@/components/ui/input";
 import { Segmented } from "@/components/ui/segmented";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
+import { EmailContent } from "@/components/settings/email-content";
+import type { EmailSettings } from "@/lib/mail/assessment";
 import { DELHI_NCR_PLACES, type ShortlistRules } from "@/lib/naukri/shortlist";
 
 export interface SettingsData {
@@ -25,6 +27,7 @@ export interface SettingsData {
   interviewers: { id: number; name: string; color: string; is_active: boolean; candidates: number }[];
   keywords: { id: number; role: "ZBM" | "HOS"; keyword: string; whole_word: boolean }[];
   thresholds: { maxDays: number; minConversion: number };
+  emailSettings: EmailSettings | null; // null = 0019_email_types.sql not run yet
   team: { id: string; email: string; full_name: string; is_admin: boolean; is_active: boolean; created_at: string; access: "full" | "interviewer"; interviewer_id: number | null; can_send_email: boolean | null }[];
   canCreateUsers: boolean;
   tags: { id: number; name: string; color: string; position: number; candidates: number }[];
@@ -66,6 +69,7 @@ export function SettingsView({ data }: { data: SettingsData }) {
         <TabsTrigger value="keywords">Role keywords</TabsTrigger>
         <TabsTrigger value="limits">Bottleneck limits</TabsTrigger>
         <TabsTrigger value="team">Team users</TabsTrigger>
+        {data.me.is_admin && <TabsTrigger value="email">Email content</TabsTrigger>}
       </TabsList>
       <TabsContent value="stages"><Stages data={data} /></TabsContent>
       <TabsContent value="shortlisting"><Shortlisting data={data} /></TabsContent>
@@ -74,6 +78,7 @@ export function SettingsView({ data }: { data: SettingsData }) {
       <TabsContent value="keywords"><Keywords data={data} /></TabsContent>
       <TabsContent value="limits"><Limits data={data} /></TabsContent>
       <TabsContent value="team"><Team data={data} /></TabsContent>
+      {data.me.is_admin && <TabsContent value="email"><EmailContent initial={data.emailSettings} /></TabsContent>}
     </Tabs>
   );
 }

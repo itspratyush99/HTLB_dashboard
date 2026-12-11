@@ -146,6 +146,7 @@ export async function sendWelcomeEmail(input: { candidateId: string; mode: "test
       .from("candidate_emails")
       .select("created_at")
       .eq("candidate_id", c.id)
+      .eq("kind", "welcome")
       .neq("mode", "test")
       .eq("status", "sent")
       .order("created_at", { ascending: false })

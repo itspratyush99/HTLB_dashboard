@@ -1,9 +1,8 @@
-import { readFileSync } from "node:fs";
-import path from "node:path";
 import { describe, expect, it } from "vitest";
+import { emailTemplate } from "./layout";
 import { escapeHtml, formatJoiningDate, formatReportingTime, renderWelcome, welcomeProblems, type WelcomeDetails } from "./welcome";
 
-const template = readFileSync(path.join(process.cwd(), "src/lib/mail/templates/welcome-email.html"), "utf8");
+const template = emailTemplate("loi");
 const BASE = "https://htlbsystems.com/email/";
 const NAME = { src: "https://lh3.googleusercontent.com/d/abc", width: 1280, height: 144 };
 const render = (d: WelcomeDetails, preview = false) => renderWelcome(template, d, BASE, { preview, nameImage: NAME });

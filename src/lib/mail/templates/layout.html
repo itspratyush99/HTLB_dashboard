@@ -1,0 +1,94 @@
+<!DOCTYPE html>
+<html lang="en" xmlns="http://www.w3.org/1999/xhtml">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="x-apple-disable-message-reformatting">
+<meta name="color-scheme" content="light only">
+<meta name="supported-color-schemes" content="light only">
+<title>{{TITLE}}</title>
+<!--
+  HTLB Systems — Welcome email (sent by Code.gs)
+  Words in double curly braces are placeholders filled in by the server before sending.
+  The header picture is an animated GIF; the candidate's name sits in the dark strip below it as live text.
+-->
+<style>
+  u + .body .gmail-blend-screen { background:#000; mix-blend-mode:screen; }
+  u + .body .gmail-blend-difference { background:#000; mix-blend-mode:difference; }
+  :root { color-scheme: light only; supported-color-schemes: light only; }
+  body { margin:0; padding:0; -webkit-text-size-adjust:100%; -ms-text-size-adjust:100%; text-size-adjust:100%; }
+  table, td, div, p, a { -webkit-text-size-adjust:100%; -ms-text-size-adjust:100%; }
+  table { border-collapse:collapse; }
+  img { border:0; display:block; }
+  a { text-decoration:none; }
+  @media (max-width:640px) {
+    .pad { padding-left:22px !important; padding-right:22px !important; }
+    .name { font-size:24px !important; }
+    .col { display:block !important; width:100% !important; }
+    .btns { width:100% !important; }
+    .btn { display:block !important; width:100% !important; }
+    .btn-gap { display:block !important; height:12px !important; width:100% !important; }
+  }
+</style>
+</head>
+<body class="body" style="margin:0; padding:0; background:#FFFFFF; -webkit-text-size-adjust:100%; -ms-text-size-adjust:100%;">
+<table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="background:#FFFFFF;">
+<tr><td align="center" style="padding:0;">
+
+<table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="width:100%; max-width:640px; background:#FFFFFF; font-family:Inter, Arial, Helvetica, sans-serif; color:#1C2A26;">
+
+  <!-- ===== HEADER BANNER: animated GIF + name strip + gold line ===== -->
+  <tr><td style="padding:0; background:#0F2B24;">
+    <img src="{{IMG_BANNER}}" width="390" height="139" alt="{{BANNER_ALT}}" style="display:block; width:100%; max-width:640px; height:auto; border:0;">
+  </td></tr>
+  <!-- The name is a picture: mail apps recolour text in dark mode (Gmail on iPhone turned it black) but never pictures.
+       The alt text keeps the name readable when pictures are off. -->
+  <tr><td bgcolor="#0F2B24" {{STRIP_BG_ATTR}}style="{{STRIP_BG_STYLE}}background-color:#0F2B24; padding:0; line-height:0; font-size:0;">
+    <img src="{{NAME_IMG}}" width="390" height="{{NAME_IMG_HEIGHT}}" alt="{{FULL_NAME}}." style="display:block; width:100%; max-width:640px; height:auto; border:0; font-family:Lora, Georgia, 'Times New Roman', serif; font-weight:700; font-size:24px; line-height:1.2; color:#FFFFFF;">
+  </td></tr>
+  <tr><td style="padding:0; line-height:0; font-size:0;">
+    <img src="{{IMG_LINE}}" width="390" height="6" alt="" style="display:block; width:100%; max-width:640px; height:6px; border:0;">
+  </td></tr>
+
+  <!-- ===== BODY (with watermark) ===== -->
+  <tr><td {{WM_ATTR}}style="{{WM_STYLE}}padding:0;">
+  <table role="presentation" width="100%" cellpadding="0" cellspacing="0">
+{{CONTENT}}
+  <!-- ===== QUOTE ===== -->
+  <tr><td class="pad" style="padding:34px 48px 0 48px;">
+    <table role="presentation" width="100%" cellpadding="0" cellspacing="0"><tr>
+      <td style="border-left:3px solid #C8A15A; padding:4px 0 4px 20px;">
+        <div style="font-family:Lora, Georgia, serif; font-style:italic; font-size:18px; line-height:1.5; color:#0F2B24;">“Our goal is not to find the next big thing, but to understand great businesses and the people who build them over decades.”</div>
+        <div style="font-size:11px; letter-spacing:3px; text-transform:uppercase; color:#8A6A2B; font-weight:600; padding-top:10px;">— HTLB Research Philosophy</div>
+      </td>
+    </tr></table>
+  </td></tr>
+
+  <!-- ===== SIGN-OFF ===== -->
+  <tr><td class="pad" style="padding:32px 48px 40px 48px; font-size:16px; line-height:1.6; color:#33433E;">
+{{CLOSING}}
+    <div style="font-family:Lora, Georgia, serif; font-weight:700; font-size:18px; color:#0F2B24;">{{SENDER_NAME}}</div>
+    <div style="font-size:14px; color:#55655F;">{{SENDER_TITLE}}, HTLB Systems</div>
+  </td></tr>
+  </table>
+  </td></tr>
+
+  <!-- ===== FOOTER (image + text) ===== -->
+  <tr><td style="padding:0;">
+    <a href="https://htlbsystems.com"><img src="{{IMG_FOOTER}}" width="390" height="91" alt="HTLB Systems — Enriching Knowledge, Empowering Nation" style="display:block; width:100%; max-width:640px; height:auto; border:0;"></a>
+  </td></tr>
+  <tr><td class="pad" style="padding:20px 48px 8px 48px; font-size:14px; line-height:1.8; color:#33433E;">
+    {{COMPANY_PHONE}} &nbsp;·&nbsp; <a href="mailto:{{COMPANY_EMAIL}}" style="color:#33433E;">{{COMPANY_EMAIL}}</a><br>
+    {{COMPANY_ADDRESS}} &nbsp;·&nbsp; <a href="https://htlbsystems.com" style="color:#8A6A2B; font-weight:600;">htlbsystems.com</a>
+  </td></tr>
+  <tr><td class="pad" style="padding:6px 48px 32px 48px; font-size:11px; line-height:1.6; color:#6B7A74;">
+    This email and its contents are confidential and intended only for the named recipient.
+  </td></tr>
+
+</table>
+</td></tr>
+</table>
+<!-- Gmail iPhone app fix: stops the app from auto-resizing text on first open (prevents the extra space at the bottom) -->
+<div class="gmail-fix" style="display:none; white-space:nowrap; font:15px courier; line-height:0;"> &nbsp; &nbsp; &nbsp; &nbsp; &nbsp; &nbsp; &nbsp; &nbsp; &nbsp; &nbsp; &nbsp; &nbsp; &nbsp; &nbsp; &nbsp; &nbsp; &nbsp; &nbsp; &nbsp; &nbsp; &nbsp; &nbsp; &nbsp; &nbsp; &nbsp; &nbsp; &nbsp; &nbsp; &nbsp; &nbsp;</div>
+</body>
+</html>
