@@ -3,9 +3,12 @@
  * everyone else is counted and listed with the reason in the preview and in Upload History.
  *
  * Rules (editable in Settings → Shortlisting; stored in app_settings "shortlist_rules"):
- *   • Annual salary at least the role's minimum: HOS 24 LPA, ZBM 4 LPA (below it = not shortlisted).
+ *   • Annual salary at least the role's minimum: HOS 24 LPA, ZBM 5 LPA (below it = not shortlisted).
  *   • Not from the Delhi NCR region (current location).
  *   • No freshers.
+ *   • Optional review band (HOS default 12 LPA): someone whose ONLY problem is a salary between the band
+ *     and the minimum (HOS 12–24 LPA) is not imported automatically, but listed apart in the preview so
+ *     they can be picked by hand. Delhi NCR and freshers are never in the band.
  * Pure functions, unit-tested.
  */
 import type { CandidateInput, Role } from "./types";
@@ -16,6 +19,7 @@ export interface ShortlistRules {
   excludeFreshers: boolean;
   excludedPlaces: string[]; // current location matching any of these = not shortlisted
   missingSalary: "reject" | "keep"; // no salary in the file
+  reviewMinLakhs: Record<Role, number | null>; // salary from this up to the minimum = "to review"; null = off
 }
 
 /** The National Capital Region: Delhi, and the NCR districts of Haryana, Uttar Pradesh and Rajasthan. */
@@ -35,11 +39,19 @@ export const DELHI_NCR_PLACES = [
 
 export const DEFAULT_SHORTLIST_RULES: ShortlistRules = {
   enabled: true,
-  minLakhs: { HOS: 24, ZBM: 4 },
+  minLakhs: { HOS: 24, ZBM: 5 },
   excludeFreshers: true,
   excludedPlaces: DELHI_NCR_PLACES,
   missingSalary: "reject",
+  reviewMinLakhs: { HOS: 12, ZBM: null },
 };
+
+/** A saved review band: a number, null (off), or missing (the default). */
+function band(v: unknown, role: Role): number | null {
+  if (!v || typeof v !== "object" || !(role in v)) return DEFAULT_SHORTLIST_RULES.reviewMinLakhs[role];
+  const x = (v as Record<string, unknown>)[role];
+  return typeof x === "number" && Number.isFinite(x) && x >= 0 ? x : null;
+}
 
 /** Settings value → rules (anything missing falls back to the defaults). */
 export function readShortlistRules(value: unknown): ShortlistRules {
@@ -54,6 +66,10 @@ export function readShortlistRules(value: unknown): ShortlistRules {
     excludeFreshers: typeof v.excludeFreshers === "boolean" ? v.excludeFreshers : DEFAULT_SHORTLIST_RULES.excludeFreshers,
     excludedPlaces: Array.isArray(v.excludedPlaces) ? v.excludedPlaces.filter((p): p is string => typeof p === "string" && !!p.trim()) : DELHI_NCR_PLACES,
     missingSalary: v.missingSalary === "keep" ? "keep" : "reject",
+    reviewMinLakhs: {
+      HOS: band(v.reviewMinLakhs, "HOS"),
+      ZBM: band(v.reviewMinLakhs, "ZBM"),
+    },
   };
 }
 
@@ -95,6 +111,29 @@ export function shortlistReasons(
   return reasons;
 }
 
+/**
+ * True when the only reason against someone is a salary inside the role's review band
+ * (e.g. HOS 12–24 LPA, not Delhi NCR, not a fresher): shown apart, to pick by hand.
+ */
+export function inReviewBand(
+  c: Pick<CandidateInput, "salary_lakhs" | "current_location" | "total_exp_months" | "total_exp_text">,
+  role: Role,
+  rules: ShortlistRules,
+): boolean {
+  const from = rules.reviewMinLakhs[role];
+  if (!rules.enabled || from === null || c.salary_lakhs === null || c.salary_lakhs === undefined) return false;
+  if (c.salary_lakhs < from || c.salary_lakhs >= rules.minLakhs[role]) return false;
+  const reasons = shortlistReasons(c, role, rules);
+  return reasons.length === 1 && reasons[0].startsWith("Salary ");
+}
+
+/** "HOS 12–24 LPA" for the band of a role, or null when the role has none. */
+export function reviewBandLabel(rules: ShortlistRules, role: Role): string | null {
+  const from = rules.reviewMinLakhs[role];
+  if (from === null || from >= rules.minLakhs[role]) return null;
+  return `${role} ${Number.isInteger(from) ? from : from.toFixed(1)}–${Number.isInteger(rules.minLakhs[role]) ? rules.minLakhs[role] : rules.minLakhs[role].toFixed(1)} LPA`;
+}
+
 /** Short summary for the preview, e.g. "HOS ≥ 24 LPA · ZBM ≥ 4 LPA · not Delhi NCR · no freshers". */
 export function describeRules(r: ShortlistRules): string {
   return [
@@ -103,5 +142,9 @@ export function describeRules(r: ShortlistRules): string {
     r.excludedPlaces.length ? "not Delhi NCR" : null,
     r.excludeFreshers ? "no freshers" : null,
     r.missingSalary === "reject" ? "salary must be given" : null,
+    ...(["HOS", "ZBM"] as const).map((role) => {
+      const l = reviewBandLabel(r, role);
+      return l ? `${l} listed to pick by hand` : null;
+    }),
   ].filter(Boolean).join(" · ");
 }

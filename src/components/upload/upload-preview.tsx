@@ -1,11 +1,11 @@
 "use client";
 
-import { AlertTriangle, Ban, CheckCircle2, Copy, FileWarning, Filter, HelpCircle, Info, Users } from "lucide-react";
+import { AlertTriangle, Ban, CheckCircle2, Copy, FileWarning, Filter, HandCoins, HelpCircle, Info, Users } from "lucide-react";
 import { normaliseName } from "@/lib/naukri/clean";
 import type { Match } from "@/lib/naukri/dedupe";
 import type { FlagDecision, Plan, PlannedRow, RoleDecision } from "@/lib/naukri/plan";
 import type { ParseResult } from "@/lib/naukri/types";
-import { describeRules, type ShortlistRules } from "@/lib/naukri/shortlist";
+import { describeRules, reviewBandLabel, type ShortlistRules } from "@/lib/naukri/shortlist";
 import { formatDate } from "@/lib/dates";
 import { ROLE_COLORS } from "@/lib/brand";
 import { cn } from "@/lib/utils";
@@ -29,12 +29,17 @@ export interface UploadPreviewProps {
   rules: ShortlistRules;
   applyRules: boolean;
   onApplyRules: (on: boolean) => void;
+  reviewPicks: Record<number, boolean>;
+  onReviewPick: (row: number, on: boolean) => void;
+  onBulkReview: (on: boolean) => void;
 }
 
 export function UploadPreview(props: UploadPreviewProps) {
   const { parse, plan } = props;
   const warningsCount = plan.toImport.filter((r) => r.parsed.warnings.length).length;
   const needsAttention = plan.possibleRows.length ? "possible" : plan.unassignedRows.length ? "unassigned" : "new";
+  const bandLabels = (["HOS", "ZBM"] as const).map((r) => reviewBandLabel(props.rules, r)).filter(Boolean) as string[];
+  const bandTitle = bandLabels.join(" / ") || "Review band";
 
   return (
     <div className="flex flex-col gap-6">
@@ -47,6 +52,15 @@ export function UploadPreview(props: UploadPreviewProps) {
               <b>Shortlisting on:</b> only people who meet the rules are imported. <span className="text-muted-foreground">{describeRules(props.rules)}.</span>{" "}
               <b className="text-amber-700">{plan.counts.notShortlisted} not shortlisted</b>
               {plan.counts.notShortlisted > 0 && <span className="text-muted-foreground"> (ZBM {plan.counts.notShortlistedZbm} · HOS {plan.counts.notShortlistedHos})</span>}
+              {plan.counts.review > 0 && (
+                <>
+                  {" · "}
+                  <b className="text-sky-700">
+                    {plan.counts.review} {bandTitle} to pick by hand
+                  </b>
+                  <span className="text-muted-foreground"> ({plan.counts.reviewPicked} picked)</span>
+                </>
+              )}
             </>
           ) : (
             <><b>Shortlisting off</b> for this file: everyone is imported, as before. <span className="text-muted-foreground">Use this for a file that&apos;s already shortlisted.</span></>
@@ -69,6 +83,7 @@ export function UploadPreview(props: UploadPreviewProps) {
         <Stat label="HOS rows" value={plan.counts.hos} />
         <Stat label="New candidates" value={plan.newRows.length} tone="positive" icon={CheckCircle2} />
         {props.applyRules && <Stat label="Not shortlisted" value={plan.counts.notShortlisted} tone={plan.counts.notShortlisted ? "warning" : undefined} icon={Filter} />}
+        {props.applyRules && plan.counts.review > 0 && <Stat label={`${bandTitle} · ${plan.counts.reviewPicked} picked`} value={plan.counts.review} icon={HandCoins} />}
         <Stat label={plan.completeRows.length ? `Duplicates skipped · ${plan.completeRows.length} added-from-file completed` : "Duplicates skipped"} value={plan.exactRows.length + plan.completeRows.length} icon={Copy} />
         <Stat label="Possible duplicates" value={plan.possibleRows.length} tone={plan.possibleRows.length ? "warning" : undefined} icon={HelpCircle} />
         <Stat label="Unassigned role" value={plan.unassignedRows.length} tone={plan.unassignedRows.length ? "warning" : undefined} icon={AlertTriangle} />
@@ -82,6 +97,11 @@ export function UploadPreview(props: UploadPreviewProps) {
       <Tabs defaultValue={needsAttention}>
         <TabsList>
           <TabsTrigger value="new">New <Count n={plan.newRows.length} /></TabsTrigger>
+          {props.applyRules && plan.counts.review > 0 && (
+            <TabsTrigger value="review">
+              {bandTitle} (optional) <Count n={plan.counts.review} />
+            </TabsTrigger>
+          )}
           {props.applyRules && <TabsTrigger value="notshortlisted">Not shortlisted <Count n={plan.counts.notShortlisted} warn /></TabsTrigger>}
           <TabsTrigger value="possible">Possible duplicates <Count n={plan.possibleRows.length} warn /></TabsTrigger>
           <TabsTrigger value="unassigned">Unassigned <Count n={plan.unassignedRows.length} warn /></TabsTrigger>
@@ -94,6 +114,21 @@ export function UploadPreview(props: UploadPreviewProps) {
         <TabsContent value="new">
           <Explain>These candidates are new and will be added to <b>Shortlisted</b>.</Explain>
           <CandidateList rows={plan.newRows} />
+        </TabsContent>
+
+        <TabsContent value="review">
+          <Explain>
+            Meet every rule except salary: <b>{bandTitle}</b>, not Delhi NCR, not freshers. They are <b>not added</b> unless you tick them.
+            Ticked people go through the usual duplicate check and join <b>Shortlisted</b> with the rest. The others are saved in Upload History as not shortlisted.
+          </Explain>
+          <BulkBar>
+            <span className="text-sm text-muted-foreground">
+              {plan.counts.reviewPicked} of {plan.counts.review} picked
+            </span>
+            <Button size="sm" variant="outline" onClick={() => props.onBulkReview(true)}>Select all {plan.counts.review}</Button>
+            <Button size="sm" variant="ghost" onClick={() => props.onBulkReview(false)} disabled={!plan.counts.reviewPicked}>Clear</Button>
+          </BulkBar>
+          <ReviewList rows={plan.reviewRows} picks={props.reviewPicks} onPick={props.onReviewPick} />
         </TabsContent>
 
         <TabsContent value="notshortlisted">
@@ -414,6 +449,63 @@ function CompleteList({ rows }: { rows: PlannedRow[] }) {
             <TableCell>{r.classification?.kind === "complete" ? r.classification.candidate.stage_name : "—"}</TableCell>
           </TableRow>
         ))}
+      </TableBody>
+    </Table>
+  );
+}
+
+function ReviewList({ rows, picks, onPick }: { rows: PlannedRow[]; picks: Record<number, boolean>; onPick: (row: number, on: boolean) => void }) {
+  if (!rows.length) return <Empty show>Nobody in this salary range.</Empty>;
+  // Highest salary first: the closest to the minimum are usually the ones worth a look.
+  const sorted = [...rows].sort((a, b) => (b.parsed.candidate.salary_lakhs ?? 0) - (a.parsed.candidate.salary_lakhs ?? 0));
+  return (
+    <Table>
+      <TableHeader>
+        <TableRow>
+          <TableHead className="w-10">Add</TableHead>
+          <TableHead>Role</TableHead>
+          <TableHead>Name</TableHead>
+          <TableHead className="text-right">Salary (L)</TableHead>
+          <TableHead>Location</TableHead>
+          <TableHead>Experience</TableHead>
+          <TableHead>Current role</TableHead>
+          <TableHead>If added</TableHead>
+        </TableRow>
+      </TableHeader>
+      <TableBody>
+        {sorted.map((r) => {
+          const c = r.parsed.candidate;
+          const on = !!picks[r.parsed.rowNumber];
+          const k = r.classification?.kind;
+          return (
+            <TableRow key={r.parsed.rowNumber} className={cn("cursor-pointer", on && "bg-emerald-50/70")} onClick={() => onPick(r.parsed.rowNumber, !on)}>
+              <TableCell>
+                <input
+                  type="checkbox"
+                  className="size-4 accent-[#1f4d36]"
+                  checked={on}
+                  onClick={(e) => e.stopPropagation()}
+                  onChange={(e) => onPick(r.parsed.rowNumber, e.target.checked)}
+                  aria-label={`Add ${c.name}`}
+                />
+              </TableCell>
+              <TableCell><RoleBadge role={r.role} /></TableCell>
+              <TableCell className="font-medium">{c.name}</TableCell>
+              <TableCell className="text-right tabular-nums">{c.salary_lakhs ?? "—"}</TableCell>
+              <TableCell>{c.current_location ?? "—"}</TableCell>
+              <TableCell>{c.total_exp_text ?? "—"}</TableCell>
+              <TableCell className="max-w-56 truncate text-muted-foreground">{[c.designation, c.current_company].filter(Boolean).join(" · ") || "—"}</TableCell>
+              <TableCell className="text-xs">
+                {!on ? <span className="text-muted-foreground">Not added</span>
+                  : k === "new" ? <span className="font-medium text-emerald-700">Added</span>
+                  : k === "exact" ? <span className="text-muted-foreground">Already in the tracker</span>
+                  : k === "possible" ? <span className="text-amber-700">Possible duplicate (see that tab)</span>
+                  : k === "complete" ? <span className="text-muted-foreground">Completes an earlier record</span>
+                  : <span className="text-muted-foreground">—</span>}
+              </TableCell>
+            </TableRow>
+          );
+        })}
       </TableBody>
     </Table>
   );

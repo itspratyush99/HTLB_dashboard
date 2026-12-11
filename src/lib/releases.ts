@@ -1,7 +1,7 @@
 /**
  * Every update of the HTLB Candidate Tracker is named after a flower, in alphabetical order
  * (the way Android used sweets: Lollipop, KitKat…). Add the next release at the top.
- * Next names: Marigold, Neelkamal, Orchid, Parijat, Rose, Sunflower, Tulip…
+ * Next names: Neelkamal, Orchid, Parijat, Rose, Sunflower, Tulip…
  */
 export interface Release {
   name: string;
@@ -10,6 +10,16 @@ export interface Release {
 }
 
 export const RELEASES: Release[] = [
+  {
+    name: "Marigold",
+    date: "2026-12-11",
+    highlights: [
+      "Naukri upload: HOS between 12 and 24 LPA (not Delhi NCR, not freshers) are listed apart, to tick and add by hand, or Select all",
+      "ZBM minimum salary is now 5 LPA by default; Delhi NCR stays a no for both roles",
+      "Settings → Shortlisting: choose where the pick-by-hand range starts (or switch it off), for HOS and ZBM",
+      "WhatsApp: separate ZBM and HOS campaigns, and header images for templates that have one",
+    ],
+  },
   {
     name: "Lotus",
     date: "2026-12-10",

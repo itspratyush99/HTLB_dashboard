@@ -536,13 +536,32 @@ function Shortlisting({ data }: { data: SettingsData }) {
   const [freshers, setFreshers] = useState(r.excludeFreshers);
   const [missing, setMissing] = useState<ShortlistRules["missingSalary"]>(r.missingSalary);
   const [places, setPlaces] = useState(r.excludedPlaces.join(", "));
+  const [hosBand, setHosBand] = useState(r.reviewMinLakhs.HOS === null ? "" : String(r.reviewMinLakhs.HOS));
+  const [zbmBand, setZbmBand] = useState(r.reviewMinLakhs.ZBM === null ? "" : String(r.reviewMinLakhs.ZBM));
 
   async function submit(e: React.FormEvent) {
     e.preventDefault();
     const h = Number(hos), z = Number(zbm);
     if (!(h >= 0 && h <= 1000) || !(z >= 0 && z <= 1000)) return toast.error("Minimum salary must be a number of lakhs, e.g. 24 or 4.5.");
+    const bandOf = (v: string, min: number, role: string): number | null | string => {
+      if (!v.trim()) return null;
+      const n = Number(v);
+      if (!(n >= 0)) return `${role}: "pick by hand from" must be a number of lakhs, or empty.`;
+      if (n >= min) return `${role}: "pick by hand from" must be below the minimum (${min} LPA), or empty.`;
+      return n;
+    };
+    const hb = bandOf(hosBand, h, "HOS"), zb = bandOf(zbmBand, z, "ZBM");
+    if (typeof hb === "string") return toast.error(hb);
+    if (typeof zb === "string") return toast.error(zb);
     const list = [...new Set(places.split(/[,\n]/).map((p) => p.trim()).filter(Boolean))];
-    const value: ShortlistRules = { enabled, minLakhs: { HOS: h, ZBM: z }, excludeFreshers: freshers, missingSalary: missing, excludedPlaces: list };
+    const value: ShortlistRules = {
+      enabled,
+      minLakhs: { HOS: h, ZBM: z },
+      excludeFreshers: freshers,
+      missingSalary: missing,
+      excludedPlaces: list,
+      reviewMinLakhs: { HOS: hb, ZBM: zb },
+    };
     await save(() => supabase.from("app_settings").upsert({ key: "shortlist_rules", value }), "Shortlisting rules saved. The next Naukri upload uses them.");
   }
 
@@ -561,11 +580,19 @@ function Shortlisting({ data }: { data: SettingsData }) {
             <span className="font-medium">HOS: minimum annual salary</span>
             <div className="flex items-center gap-2"><Input type="number" min={0} step="0.1" value={hos} onChange={(e) => setHos(e.target.value)} className="w-28" /> LPA</div>
             <span className="text-xs text-muted-foreground">Below this = not shortlisted. Default 24.</span>
+            <span className="mt-1 flex flex-wrap items-center gap-2 text-xs">
+              Pick by hand from <Input type="number" min={0} step="0.1" value={hosBand} onChange={(e) => setHosBand(e.target.value)} className="h-8 w-20" placeholder="off" /> LPA
+            </span>
+            <span className="text-xs text-muted-foreground">HOS between this and the minimum (e.g. 12–24) are listed apart in the upload, to add by hand. Empty = off. Default 12.</span>
           </label>
           <label className="grid gap-1.5 text-sm">
             <span className="font-medium">ZBM: minimum annual salary</span>
             <div className="flex items-center gap-2"><Input type="number" min={0} step="0.1" value={zbm} onChange={(e) => setZbm(e.target.value)} className="w-28" /> LPA</div>
-            <span className="text-xs text-muted-foreground">Below this = not shortlisted. Default 4.</span>
+            <span className="text-xs text-muted-foreground">Below this = not shortlisted. Default 5.</span>
+            <span className="mt-1 flex flex-wrap items-center gap-2 text-xs">
+              Pick by hand from <Input type="number" min={0} step="0.1" value={zbmBand} onChange={(e) => setZbmBand(e.target.value)} className="h-8 w-20" placeholder="off" /> LPA
+            </span>
+            <span className="text-xs text-muted-foreground">Same for ZBM. Empty = off (default).</span>
           </label>
         </div>
         <label className="grid gap-1.5 text-sm">

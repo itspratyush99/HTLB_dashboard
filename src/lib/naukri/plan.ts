@@ -6,7 +6,7 @@
 import { classifyRows, type Classification, type ExistingCandidate } from "./dedupe";
 import type { FlaggedRecord, ImportRequest, NoteRecord, UnassignedRecord } from "./import";
 import type { ParseResult, ParsedRow, Role } from "./types";
-import { shortlistReasons, type ShortlistRules } from "./shortlist";
+import { inReviewBand, shortlistReasons, type ShortlistRules } from "./shortlist";
 
 export type RoleDecision = Role | "skip";
 export type FlagDecision = "skip" | "add";
@@ -16,6 +16,8 @@ export interface PlannedRow {
   role: Role | null; // detected role, or the user's choice for an unassigned row; null = skipped
   classification: Classification | null; // null when the row has no role (or isn't shortlisted)
   notShortlisted?: string[]; // reasons, when the shortlisting rules turn the row away
+  review?: boolean; // in the review band (e.g. HOS 12–24 LPA): imported only when picked by hand
+  picked?: boolean; // a review-band row the user chose to add
 }
 
 export interface Plan {
@@ -26,6 +28,7 @@ export interface Plan {
   completeRows: PlannedRow[]; // fill in details of people added from a test file
   unassignedRows: PlannedRow[]; // role could not be detected (whatever the user chose)
   notShortlistedRows: PlannedRow[]; // turned away by the shortlisting rules: never imported
+  reviewRows: PlannedRow[]; // review band (e.g. HOS 12–24 LPA): imported only the ones picked
   toImport: PlannedRow[];
   counts: {
     total: number;
@@ -40,6 +43,8 @@ export interface Plan {
     notShortlisted: number;
     notShortlistedZbm: number;
     notShortlistedHos: number;
+    review: number;
+    reviewPicked: number;
   };
 }
 
@@ -49,12 +54,16 @@ export function buildPlan(
   roleDecisions: Record<number, RoleDecision>,
   flagDecisions: Record<number, FlagDecision>,
   rules: ShortlistRules | null = null, // null = no shortlisting (import everyone, as before)
+  reviewPicks: Record<number, boolean> = {}, // review-band rows picked to add, by row number
 ): Plan {
   const withRole = parse.rows.map((parsed) => {
     const chosen = parsed.candidate.role ?? roleDecisions[parsed.rowNumber] ?? "skip";
     const role = chosen === "skip" ? null : chosen;
     const reasons = role && rules ? shortlistReasons(parsed.candidate, role, rules) : [];
-    return { parsed, role, notShortlisted: reasons.length ? reasons : undefined };
+    const review = !!(role && rules && reasons.length && inReviewBand(parsed.candidate, role, rules));
+    const picked = review && !!reviewPicks[parsed.rowNumber];
+    // A picked review-band row is treated as shortlisted (it still goes through the duplicate check).
+    return { parsed, role, notShortlisted: reasons.length && !picked ? reasons : undefined, review: review || undefined, picked: picked || undefined };
   });
 
   // Only shortlisted rows go on to the duplicate check and the import.
@@ -78,7 +87,8 @@ export function buildPlan(
   const possibleRows = rows.filter((r) => r.classification?.kind === "possible");
   const completeRows = rows.filter((r) => r.classification?.kind === "complete");
   const unassignedRows = rows.filter((r) => r.parsed.candidate.role === null);
-  const notShortlistedRows = rows.filter((r) => r.notShortlisted);
+  const notShortlistedRows = rows.filter((r) => r.notShortlisted && !r.review);
+  const reviewRows = rows.filter((r) => r.review);
   const decision = (r: PlannedRow) => flagDecisions[r.parsed.rowNumber] ?? "skip";
   const toImport = [...newRows, ...possibleRows.filter((r) => decision(r) === "add")].sort(
     (a, b) => a.parsed.rowNumber - b.parsed.rowNumber,
@@ -92,6 +102,7 @@ export function buildPlan(
     completeRows,
     unassignedRows,
     notShortlistedRows,
+    reviewRows,
     toImport,
     counts: {
       total: parse.totalRows,
@@ -106,6 +117,8 @@ export function buildPlan(
       notShortlisted: notShortlistedRows.length,
       notShortlistedZbm: notShortlistedRows.filter((r) => r.role === "ZBM").length,
       notShortlistedHos: notShortlistedRows.filter((r) => r.role === "HOS").length,
+      review: reviewRows.length,
+      reviewPicked: reviewRows.filter((r) => r.picked).length,
     },
   };
 }
@@ -171,15 +184,22 @@ export function toImportRequest(
     warnings,
     shortlist: {
       rules: rulesText,
-      notShortlisted: plan.notShortlistedRows.map((r) => ({
+      // Everyone not imported because of the rules: the hard "no"s and the review-band rows not picked.
+      notShortlisted: [...plan.notShortlistedRows, ...plan.reviewRows.filter((r) => !r.picked)]
+        .sort((a, b) => a.parsed.rowNumber - b.parsed.rowNumber)
+        .map((r) => ({
         row: r.parsed.rowNumber,
         name: r.parsed.candidate.name,
         role: r.role!,
         location: r.parsed.candidate.current_location,
         salary_lakhs: r.parsed.candidate.salary_lakhs,
         experience: r.parsed.candidate.total_exp_text,
-        reasons: r.notShortlisted ?? [],
+        reasons: r.review ? [...(r.notShortlisted ?? []), "In the review band, not picked"] : (r.notShortlisted ?? []),
       })),
+      // Review-band people added by hand (e.g. HOS 12–24 LPA).
+      picked: plan.reviewRows
+        .filter((r) => r.picked)
+        .map((r) => ({ row: r.parsed.rowNumber, name: r.parsed.candidate.name, role: r.role!, salary_lakhs: r.parsed.candidate.salary_lakhs })),
     },
   };
 }
