@@ -3,12 +3,11 @@
  * everyone else is counted and listed with the reason in the preview and in Upload History.
  *
  * Rules (editable in Settings → Shortlisting; stored in app_settings "shortlist_rules"):
- *   • Annual salary at least the role's minimum: HOS 24 LPA, ZBM 5 LPA (below it = not shortlisted).
+ *   • Annual salary at least the role's minimum: HOS 20 LPA, ZBM 5 LPA (below it = not shortlisted).
  *   • Not from the Delhi NCR region (current location).
  *   • No freshers.
- *   • Optional review band (HOS default 12 LPA): someone whose ONLY problem is a salary between the band
- *     and the minimum (HOS 12–24 LPA) is not imported automatically, but listed apart in the preview so
- *     they can be picked by hand. Delhi NCR and freshers are never in the band.
+ *   • (Marigold's "pick by hand" salary band was tried and dropped: below the minimum = not shortlisted.
+ *     The code for it stays, switched off, and Settings no longer shows it.)
  * Pure functions, unit-tested.
  */
 import type { CandidateInput, Role } from "./types";
@@ -39,19 +38,12 @@ export const DELHI_NCR_PLACES = [
 
 export const DEFAULT_SHORTLIST_RULES: ShortlistRules = {
   enabled: true,
-  minLakhs: { HOS: 24, ZBM: 5 },
+  minLakhs: { HOS: 20, ZBM: 5 },
   excludeFreshers: true,
   excludedPlaces: DELHI_NCR_PLACES,
   missingSalary: "reject",
-  reviewMinLakhs: { HOS: 12, ZBM: null },
+  reviewMinLakhs: { HOS: null, ZBM: null },
 };
-
-/** A saved review band: a number, null (off), or missing (the default). */
-function band(v: unknown, role: Role): number | null {
-  if (!v || typeof v !== "object" || !(role in v)) return DEFAULT_SHORTLIST_RULES.reviewMinLakhs[role];
-  const x = (v as Record<string, unknown>)[role];
-  return typeof x === "number" && Number.isFinite(x) && x >= 0 ? x : null;
-}
 
 /** Settings value → rules (anything missing falls back to the defaults). */
 export function readShortlistRules(value: unknown): ShortlistRules {
@@ -66,10 +58,8 @@ export function readShortlistRules(value: unknown): ShortlistRules {
     excludeFreshers: typeof v.excludeFreshers === "boolean" ? v.excludeFreshers : DEFAULT_SHORTLIST_RULES.excludeFreshers,
     excludedPlaces: Array.isArray(v.excludedPlaces) ? v.excludedPlaces.filter((p): p is string => typeof p === "string" && !!p.trim()) : DELHI_NCR_PLACES,
     missingSalary: v.missingSalary === "keep" ? "keep" : "reject",
-    reviewMinLakhs: {
-      HOS: band(v.reviewMinLakhs, "HOS"),
-      ZBM: band(v.reviewMinLakhs, "ZBM"),
-    },
+    // The pick-by-hand band is switched off for good (a value saved while it existed is ignored).
+    reviewMinLakhs: { HOS: null, ZBM: null },
   };
 }
 

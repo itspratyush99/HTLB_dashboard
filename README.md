@@ -44,7 +44,7 @@ The internal recruitment panel of **HTLB Systems** for hiring **Zonal Business M
    - **Region:** **South Asia (Mumbai)**.
 3. Click **Create new project** and wait 1–2 minutes.
 
-### 1.2 Create the database (17 SQL files, in order)
+### 1.2 Create the database (18 SQL files, in order)
 The files are in `supabase/migrations/`. For **each file, in this order**:
 1. Open **SQL Editor → New query**.
 2. Open the file in Notepad or TextEdit, select all, copy, and paste it into the editor.
@@ -69,8 +69,9 @@ The files are in `supabase/migrations/`. For **each file, in this order**:
 | 15 | `0015_stage_list_upload.sql` | **Upload stage list** (e.g. LOI Received) |
 | 16 | `0016_mail.sql` | **Mail** page: the Selected stage, "can send email" permission, drafts and the email log |
 | 17 | `0017_whatsapp.sql` | WhatsApp sends through AI Sensy, delivered / read / replies |
+| 18 | `0018_test_progress.sql` | Test Not Started / Test In Progress stages, test results on candidates (Test tab) |
 
-> Supabase may warn about **"destructive operations"** on files 2, 4, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16 and 17. That's expected: they replace a helper column or function with a newer version. **Run query** is safe, and no candidate data is removed.
+> Supabase may warn about **"destructive operations"** on files 2, 4, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17 and 18. That's expected: they replace a helper column or function with a newer version. **Run query** is safe, and no candidate data is removed.
 >
 > Run each file **once**. Running one twice can give "already exists" errors, which are harmless.
 
@@ -142,6 +143,13 @@ Whenever you receive a new version:
 1. **SQL first.** If the new version has a new file in `supabase/migrations/`, run **only that new file** in Supabase → SQL Editor.
 2. In GitHub, click **Add file → Upload files**. Drag in everything inside the new folder (same exclusions as above), then click **Commit changes**.
 3. Vercel redeploys automatically within about 2 minutes. Watch **Deployments** until it says **Ready**.
+
+### Orchid: test progress and the Test tab (run 0018)
+1. Run **`0018_test_progress.sql`** in the SQL Editor. It adds the stages **Test Not Started** and **Test In Progress** right after Shortlisted (the other stages move down two places; nobody changes stage).
+2. Merge the change on GitHub.
+3. Upload the latest **ZBM** and **HOS** assessment files once each (Upload History → Upload test results, choose *Which test is this?*). The **Test** tab then shows their numbers.
+
+Test upload rules: **Submitted → JD and Assessment Test Cleared** (any score; an optional pass mark is still there), **In Progress with 1+ answered → Test In Progress**, **In Progress with 0 answered → Test Not Started**. Only from Shortlisted / Test Not Started / Test In Progress, and only forward, so uploading a newer cumulative file is safe.
 
 ### Lotus: WhatsApp through AI Sensy (run 0017)
 1. Run **`0017_whatsapp.sql`** in the SQL Editor. No candidates change.
