@@ -64,6 +64,7 @@ export default async function UploadDetailPage({
   const shortlistRules: string | null = upload.summary?.shortlist_rules ?? null;
   const notShortlisted: { row: number; name: string; role: string; location: string | null; salary_lakhs: number | null; experience: string | null; reasons: string[] }[] =
     upload.summary?.not_shortlisted ?? [];
+  const reviewPicked: { row: number; name: string; role: string; salary_lakhs: number | null }[] = upload.summary?.review_picked ?? [];
   const stats: [string, number | string, string?][] = [
 
     ["Total rows", upload.total_rows],
@@ -72,6 +73,7 @@ export default async function UploadDetailPage({
     ["New added", upload.new_added, "text-emerald-700"],
     ["Duplicates skipped", upload.duplicates_skipped],
     ...(notShortlisted.length || shortlistRules ? ([["Not shortlisted", notShortlisted.length, notShortlisted.length ? "text-amber-700" : undefined]] as [string, number, string?][]) : []),
+    ...(reviewPicked.length ? ([["Picked by hand (below the minimum salary)", reviewPicked.length, "text-sky-700"]] as [string, number, string?][]) : []),
     ["Possible duplicates", `${upload.flagged_count} (${upload.flagged_added} added)`],
     ["Unassigned role", upload.unassigned_count],
     ["Errors", upload.error_count, upload.error_count ? "text-red-700" : undefined],
@@ -224,6 +226,11 @@ export default async function UploadDetailPage({
         <TabsContent value="notshortlisted">
           <p className="mb-3 text-sm text-muted-foreground">
             Not imported: they didn&apos;t meet the shortlisting rules{shortlistRules ? ` (${shortlistRules})` : ""}.
+            {reviewPicked.length > 0 && (
+              <>
+                {" "}Picked by hand and imported anyway: {reviewPicked.map((r) => `${r.name} (${r.role}, ${r.salary_lakhs ?? "?"} LPA)`).join(", ")}.
+              </>
+            )}
           </p>
           <div className="glass overflow-x-auto rounded-2xl">
             <Table>
