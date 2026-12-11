@@ -249,41 +249,75 @@ describe("upload plan", () => {
 
 import { DEFAULT_SHORTLIST_RULES } from "./shortlist";
 
+// These rows were written for HOS ≥ 24 with a 12–24 band (Marigold). The band is off in the app now,
+// but the code path stays, so the tests switch it on explicitly.
+const BAND_RULES = { ...DEFAULT_SHORTLIST_RULES, minLakhs: { HOS: 24, ZBM: 5 }, reviewMinLakhs: { HOS: 12, ZBM: null } };
+
 describe("upload plan with shortlisting", () => {
   const csv =
     "Job Title,Name,Email ID,Phone Number,Current Location,Total Experience,Annual Salary\n" +
     "Head of States,Hos Good,h1@x.com,9000000001,Mumbai,12 Year(s) 0 Month(s),Rs 30 Lakhs\n" +
     "Head of States,Hos Low,h2@x.com,9000000002,Pune,12 Year(s) 0 Month(s),Rs 18 Lakhs\n" +
     "Head of States,Hos Ncr,h3@x.com,9000000003,Gurgaon/Gurugram,15 Year(s) 0 Month(s),Rs 40 Lakhs\n" +
-    "Zonal Business Manager,Zbm Good,z1@x.com,9000000004,Indore,3 Year(s) 2 Month(s),Rs 4.5 Lakhs\n" +
+    "Zonal Business Manager,Zbm Good,z1@x.com,9000000004,Indore,3 Year(s) 2 Month(s),Rs 5.5 Lakhs\n" +
     "Zonal Business Manager,Zbm Fresher,z2@x.com,9000000005,Jaipur,Fresher,Rs 5 Lakhs\n" +
     "Zonal Business Manager,Zbm Noida Low,z3@x.com,9000000006,Noida,2 Year(s) 0 Month(s),Rs 3 Lakhs\n" +
-    "Zonal Business Manager,Zbm Dup But Low,dup@x.com,9876543210,Surat,2 Year(s) 0 Month(s),Rs 2 Lakhs\n";
+    "Zonal Business Manager,Zbm Dup But Low,dup@x.com,9876543210,Surat,2 Year(s) 0 Month(s),Rs 2 Lakhs\n" +
+    "Head of States,Hos Band Ncr,h4@x.com,9000000008,Noida,14 Year(s) 0 Month(s),Rs 20 Lakhs\n" +
+    "Head of States,Hos Under Band,h5@x.com,9000000009,Lucknow,9 Year(s) 0 Month(s),Rs 10 Lakhs\n" +
+    "Head of States,Hos Band Top,h6@x.com,9000000010,Bhopal,16 Year(s) 0 Month(s),Rs 23.5 Lakhs\n";
   const parse = parseNaukriRows(readSheet(new TextEncoder().encode(csv).buffer as ArrayBuffer, "x.csv"), DEFAULT_ROLE_KEYWORDS);
   const existing: ExistingCandidate[] = [
     { id: "a", role: "ZBM", name: "Zbm Dup But Low", name_norm: "zbm dup but low", email_norm: "dup@x.com", primary_phone: "9876543210", stage_name: "Shortlisted", created_at: "2026-11-01T00:00:00Z" },
   ];
 
   it("imports only shortlisted people and lists the rest with reasons", () => {
-    const plan = buildPlan(parse, existing, {}, {}, DEFAULT_SHORTLIST_RULES);
+    const plan = buildPlan(parse, existing, {}, {}, BAND_RULES);
     expect(plan.toImport.map((r) => r.parsed.candidate.name)).toEqual(["Hos Good", "Zbm Good"]);
     expect(plan.notShortlistedRows.map((r) => [r.parsed.candidate.name, r.notShortlisted])).toEqual([
-      ["Hos Low", ["Salary 18 LPA (below 24 LPA)"]],
       ["Hos Ncr", ["Delhi NCR (Gurugram)"]],
       ["Zbm Fresher", ["Fresher"]],
-      ["Zbm Noida Low", ["Salary 3 LPA (below 4 LPA)", "Delhi NCR (Noida)"]],
-      ["Zbm Dup But Low", ["Salary 2 LPA (below 4 LPA)"]],
+      ["Zbm Noida Low", ["Salary 3 LPA (below 5 LPA)", "Delhi NCR (Noida)"]],
+      ["Zbm Dup But Low", ["Salary 2 LPA (below 5 LPA)"]],
+      ["Hos Band Ncr", ["Salary 20 LPA (below 24 LPA)", "Delhi NCR (Noida)"]], // NCR is never in the band
+      ["Hos Under Band", ["Salary 10 LPA (below 24 LPA)"]],
     ]);
+    // HOS 12–24 LPA, not NCR, not freshers: listed apart, not imported until picked.
+    expect(plan.reviewRows.map((r) => r.parsed.candidate.name)).toEqual(["Hos Low", "Hos Band Top"]);
     expect(plan.exactRows).toHaveLength(0); // not-shortlisted rows aren't duplicate-checked
-    expect(plan.counts).toMatchObject({ notShortlisted: 5, notShortlistedZbm: 3, notShortlistedHos: 2 });
+    expect(plan.counts).toMatchObject({ notShortlisted: 6, notShortlistedZbm: 3, notShortlistedHos: 3, review: 2, reviewPicked: 0 });
     const req = toImportRequest(plan, parse, { name: "x.csv", size: 1 }, {}, "rules");
     expect(req.candidates).toHaveLength(2);
-    expect(req.shortlist.notShortlisted[0]).toMatchObject({ row: 3, name: "Hos Low", role: "HOS", location: "Pune", salary_lakhs: 18 });
+    // Upload History keeps everyone not imported, the unpicked band rows included.
+    expect(req.shortlist.notShortlisted).toHaveLength(8);
+    expect(req.shortlist.notShortlisted[0]).toMatchObject({ row: 3, name: "Hos Low", role: "HOS", location: "Pune", salary_lakhs: 18, reasons: ["Salary 18 LPA (below 24 LPA)", "In the review band, not picked"] });
+    expect(req.shortlist.picked).toEqual([]);
+  });
+  it("review-band people picked by hand are imported with the rest", () => {
+    const hosLow = parse.rows.find((r) => r.candidate.name === "Hos Low")!.rowNumber;
+    const plan = buildPlan(parse, existing, {}, {}, BAND_RULES, { [hosLow]: true });
+    expect(plan.toImport.map((r) => r.parsed.candidate.name)).toEqual(["Hos Good", "Hos Low", "Zbm Good"]);
+    expect(plan.counts).toMatchObject({ review: 2, reviewPicked: 1, importHos: 2 });
+    const req = toImportRequest(plan, parse, { name: "x.csv", size: 1 }, {}, "rules");
+    expect(req.shortlist.picked).toEqual([{ row: hosLow, name: "Hos Low", role: "HOS", salary_lakhs: 18 }]);
+    expect(req.shortlist.notShortlisted.map((r) => r.name)).not.toContain("Hos Low");
+    // Picks for rows outside the band do nothing.
+    const ncr = parse.rows.find((r) => r.candidate.name === "Hos Ncr")!.rowNumber;
+    expect(buildPlan(parse, existing, {}, {}, BAND_RULES, { [ncr]: true }).toImport).toHaveLength(2);
+  });
+  it("the band can be switched off in Settings", () => {
+    const plan = buildPlan(parse, existing, {}, {}, { ...BAND_RULES, reviewMinLakhs: { HOS: null, ZBM: null } });
+    expect(plan.reviewRows).toHaveLength(0);
+    expect(plan.counts.notShortlisted).toBe(8);
+    // The app's defaults now: HOS ≥ 20, no band. Hos Low (18) and Hos Band Top (23.5): 18 out, 23.5 in.
+    const now = buildPlan(parse, existing, {}, {}, DEFAULT_SHORTLIST_RULES);
+    expect(now.reviewRows).toHaveLength(0);
+    expect(now.toImport.map((r) => r.parsed.candidate.name)).toEqual(["Hos Good", "Zbm Good", "Hos Band Top"]);
   });
   it("without rules everyone goes through, as before", () => {
     const plan = buildPlan(parse, existing, {}, {});
     expect(plan.notShortlistedRows).toHaveLength(0);
-    expect(plan.toImport).toHaveLength(6);
+    expect(plan.toImport).toHaveLength(9);
     expect(plan.exactRows).toHaveLength(1);
   });
 });

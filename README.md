@@ -44,7 +44,7 @@ The internal recruitment panel of **HTLB Systems** for hiring **Zonal Business M
    - **Region:** **South Asia (Mumbai)**.
 3. Click **Create new project** and wait 1–2 minutes.
 
-### 1.2 Create the database (16 SQL files, in order)
+### 1.2 Create the database (18 SQL files, in order)
 The files are in `supabase/migrations/`. For **each file, in this order**:
 1. Open **SQL Editor → New query**.
 2. Open the file in Notepad or TextEdit, select all, copy, and paste it into the editor.
@@ -68,8 +68,10 @@ The files are in `supabase/migrations/`. For **each file, in this order**:
 | 14 | `0014_add_candidate_manually.sql` | **Add candidate** by hand |
 | 15 | `0015_stage_list_upload.sql` | **Upload stage list** (e.g. LOI Received) |
 | 16 | `0016_mail.sql` | **Mail** page: the Selected stage, "can send email" permission, drafts and the email log |
+| 17 | `0017_whatsapp.sql` | WhatsApp sends through AI Sensy, delivered / read / replies |
+| 18 | `0018_test_progress.sql` | Test Not Started / Test In Progress stages, test results on candidates (Test tab) |
 
-> Supabase may warn about **"destructive operations"** on files 2, 4, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15 and 16. That's expected: they replace a helper column or function with a newer version. **Run query** is safe, and no candidate data is removed.
+> Supabase may warn about **"destructive operations"** on files 2, 4, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17 and 18. That's expected: they replace a helper column or function with a newer version. **Run query** is safe, and no candidate data is removed.
 >
 > Run each file **once**. Running one twice can give "already exists" errors, which are harmless.
 
@@ -141,6 +143,18 @@ Whenever you receive a new version:
 1. **SQL first.** If the new version has a new file in `supabase/migrations/`, run **only that new file** in Supabase → SQL Editor.
 2. In GitHub, click **Add file → Upload files**. Drag in everything inside the new folder (same exclusions as above), then click **Commit changes**.
 3. Vercel redeploys automatically within about 2 minutes. Watch **Deployments** until it says **Ready**.
+
+### Orchid: test progress and the Test tab (run 0018)
+1. Run **`0018_test_progress.sql`** in the SQL Editor. It adds the stages **Test Not Started** and **Test In Progress** right after Shortlisted (the other stages move down two places; nobody changes stage).
+2. Merge the change on GitHub.
+3. Upload the latest **ZBM** and **HOS** assessment files once each (Upload History → Upload test results, choose *Which test is this?*). The **Test** tab then shows their numbers.
+
+Test upload rules: **Submitted → JD and Assessment Test Cleared** (any score; an optional pass mark is still there), **In Progress with 1+ answered → Test In Progress**, **In Progress with 0 answered → Test Not Started**. Only from Shortlisted / Test Not Started / Test In Progress, and only forward, so uploading a newer cumulative file is safe.
+
+### Lotus: WhatsApp through AI Sensy (run 0017)
+1. Run **`0017_whatsapp.sql`** in the SQL Editor. No candidates change.
+2. Merge the change on GitHub.
+3. Set it up once: see [WhatsApp setup](#whatsapp-setup-ai-sensy) below.
 
 ### Adding the Mail page (if you already run 0015)
 1. Run **`0016_mail.sql`** in the SQL Editor (click **Run query** if the warning appears). It adds the **Selected** stage just before LOI Sent; no candidates change.
@@ -249,6 +263,8 @@ If you only change an environment variable, redeploy from **Vercel → Deploymen
 | `NEXT_PUBLIC_SUPABASE_URL` | Yes | Project URL, e.g. `https://abcd.supabase.co` | Connecting to the database |
 | `NEXT_PUBLIC_SUPABASE_ANON_KEY` | Yes | anon / publishable key | Login. Data still needs a logged-in team member. |
 | `SUPABASE_SERVICE_ROLE_KEY` | Recommended | service_role / secret key | **Settings → Team users**: adding people and resetting passwords. Used only on the server, and only for admins. |
+| `AISENSY_API_KEY` | For WhatsApp | AI Sensy → Developer Hub → **API Campaign Key** | **Secret.** Sending campaigns from **Send on WhatsApp**. See [WhatsApp setup](#whatsapp-setup-ai-sensy). |
+| `AISENSY_WEBHOOK_SECRET` | For WhatsApp | Long random text, also typed in AI Sensy's webhook | **Secret.** Proves that delivered / read / reply notifications come from AI Sensy. Also needs `SUPABASE_SERVICE_ROLE_KEY`. |
 | `MAIL_APPS_SCRIPT_URL` | For Mail | Apps Script web app URL (ends in `/exec`) | Sending welcome emails. See [Mail setup](#mail-setup). |
 | `MAIL_APPS_SCRIPT_SECRET` | For Mail | Long random text, also saved in the script | **Secret.** Proves to the script that the request comes from this panel. |
 | `EMAIL_ASSET_BASE_URL` | Recommended | `https://htlbsystems.com/email/` | Where email apps load the 5 email pictures (hosted on the company website). Defaults to this dashboard's own `/email/` folder on Vercel. |
@@ -259,6 +275,24 @@ If you only change an environment variable, redeploy from **Vercel → Deploymen
 | `MAIL_TEST_ADDRESSES` | Optional | e.g. `recruitments@htlbsystems.com,hr@example.com` | Extra choices for **Send test to**. The sender's own login email is always offered; tests can't go anywhere else. |
 
 For running on your own computer, copy `.env.example` to `.env.local` and fill it in. `.env.local` is never uploaded.
+
+### WhatsApp setup (AI Sensy)
+
+**Send on WhatsApp** (on ZBM, HOS and All, after selecting candidates) sends an AI Sensy campaign to each of them directly, so there is no CSV to download and upload. Who can send: admins and full team members (not interviewer logins). Keys never go into chat, email or the code; only into Vercel.
+
+1. **Campaigns in AI Sensy.** For each message (72h, 48h, 24h, final): **Campaigns → + Launch → API Campaign**, pick the approved template, **Set live**. Note each campaign's exact name.
+2. **API key.** AI Sensy → **Developer Hub → API Campaign Key**. Regenerate it if you don't have it saved. In Vercel → **Settings → Environment Variables**, add `AISENSY_API_KEY` = that key.
+3. **Webhook secret.** Make up a long random text (e.g. 40 letters and numbers). Add it in Vercel as `AISENSY_WEBHOOK_SECRET`.
+4. **Redeploy** in Vercel (Deployments → ⋯ → Redeploy) so the new settings take effect.
+5. **Webhook in AI Sensy.** Developer Hub → **Project Webhooks → add**:
+   - URL: `https://htlb-dashboard.vercel.app/api/aisensy/webhook` (shown with a Copy button in **Settings → WhatsApp**)
+   - Shared secret: the same text as `AISENSY_WEBHOOK_SECRET`
+   - Topics: `contact.campaign.sent`, `contact.campaign.delivered`, `contact.campaign.read`, `message.status.updated`, `message.sender.user`
+6. **In the tracker: Settings → WhatsApp.** For each campaign, type the AI Sensy name, choose the **tag group** it is for (72h reminder → *No tag*, 48h → *72h*, 24h → *48h*, final → *24h*) and what fills each `{{1}}`, `{{2}}`… of the template (first name, full name, role, interviewer, stage or fixed text). Save, then **Send test** to your own number.
+
+**Daily use.** In Shortlisted, click a tag button (e.g. 48h), select all, **Send on WhatsApp**. The linked campaign is picked automatically; after sending, everyone AI Sensy accepted moves to the next tag. Anyone not accepted stays, with the reason, and can be retried. People without a valid mobile are skipped, as in the export.
+
+**Statuses.** The **WhatsApp** page lists every message with **Sent / Delivered / Read / Replied / Failed** and the reply text, with a **Replied** filter. The same shows on each candidate and in the Activity Log. Admins can see the raw notifications in **Settings → WhatsApp → Latest notifications** to check the webhook works. AI Sensy calls its webhooks "beta"; if statuses stop arriving, check there first.
 
 ### Mail setup
 

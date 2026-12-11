@@ -1,7 +1,7 @@
 /**
  * Every update of the HTLB Candidate Tracker is named after a flower, in alphabetical order
  * (the way Android used sweets: Lollipop, KitKat…). Add the next release at the top.
- * Next names: Lotus, Marigold, Neelkamal, Orchid, Parijat, Rose, Sunflower, Tulip…
+ * Next names: Parijat, Rose, Sunflower, Tulip…
  */
 export interface Release {
   name: string;
@@ -10,6 +10,44 @@ export interface Release {
 }
 
 export const RELEASES: Release[] = [
+  {
+    name: "Orchid",
+    date: "2026-12-11",
+    highlights: [
+      "Test tab: total, submitted (and 80%+), in progress and not started for the ZBM and HOS tests, like the website, with the full list",
+      "Test upload: submitted → Test Cleared, in progress → new stage Test In Progress, logged in but 0 answered → new stage Test Not Started",
+      "Everyone's latest test score and status are saved on their record",
+    ],
+  },
+  {
+    name: "Neelkamal",
+    date: "2026-12-11",
+    highlights: [
+      "Christmas theme: light snow, a Santa hat and lights. Switch it off or on from your profile menu",
+      "WhatsApp: after sending, everyone accepted moves one tag on from their own tag (72h → 48h → 24h → Hold), whatever the campaign setting",
+      "Shortlisting: HOS minimum 20 LPA; the pick-by-hand salary range is gone",
+    ],
+  },
+  {
+    name: "Marigold",
+    date: "2026-12-11",
+    highlights: [
+      "Naukri upload: HOS between 12 and 24 LPA (not Delhi NCR, not freshers) are listed apart, to tick and add by hand, or Select all",
+      "ZBM minimum salary is now 5 LPA by default; Delhi NCR stays a no for both roles",
+      "Settings → Shortlisting: choose where the pick-by-hand range starts (or switch it off), for HOS and ZBM",
+      "WhatsApp: separate ZBM and HOS campaigns, and header images for templates that have one",
+    ],
+  },
+  {
+    name: "Lotus",
+    date: "2026-12-10",
+    highlights: [
+      "Send on WhatsApp: select candidates and send your AI Sensy campaign straight from the tracker (no CSV)",
+      "Reminder campaigns are linked to tags: after sending, everyone AI Sensy accepted moves on (No tag → 72h → 48h → 24h → Hold)",
+      "Delivered, read, replies and failures come back from AI Sensy: new WhatsApp page, on each candidate and in the Activity Log",
+      "Settings → WhatsApp: campaign names, template values and a test send to your own number",
+    ],
+  },
   {
     name: "Kaner",
     date: "2026-12-07",

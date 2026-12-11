@@ -89,7 +89,11 @@ export interface ImportRequest {
   errors: RowError[];
   warnings: NoteRecord[];
   /** Shortlisting: the rules used (null = off) and everyone they turned away. */
-  shortlist: { rules: string | null; notShortlisted: NotShortlistedRecord[] };
+  shortlist: {
+    rules: string | null;
+    notShortlisted: NotShortlistedRecord[];
+    picked?: { row: number; name: string; role: Role; salary_lakhs: number | null }[]; // review band, added by hand
+  };
 }
 
 export interface NotShortlistedRecord {
@@ -192,6 +196,7 @@ export async function runImport(
         shortlist_rules: req.shortlist.rules,
         not_shortlisted_count: req.shortlist.notShortlisted.length,
         not_shortlisted: req.shortlist.notShortlisted,
+        review_picked: req.shortlist.picked ?? [],
       },
     })
     .eq("id", upload.id);
@@ -209,6 +214,7 @@ export async function runImport(
       duplicates_skipped: req.counts.duplicates_skipped,
       completed,
       not_shortlisted: req.shortlist.notShortlisted.length,
+      review_picked: req.shortlist.picked?.length ?? 0,
       flagged_added: req.counts.flagged_added,
       flagged_skipped: req.counts.flagged_skipped,
       errors: req.errors.length,

@@ -20,6 +20,7 @@ import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { EmailContent } from "@/components/settings/email-content";
 import type { EmailSettings } from "@/lib/mail/assessment";
 import { DELHI_NCR_PLACES, type ShortlistRules } from "@/lib/naukri/shortlist";
+import { WhatsAppSettings, type WhatsAppSettingsData } from "./whatsapp-settings";
 
 export interface SettingsData {
   me: { id: string; is_admin: boolean };
@@ -34,6 +35,7 @@ export interface SettingsData {
   testStageId: number | null;
   mailStageId: number | null; // candidates in this stage appear on the Mail page
   shortlistRules: ShortlistRules;
+  whatsapp: WhatsAppSettingsData;
 }
 
 /** Colours offered for stages and interviewers (any other colour can be picked too). */
@@ -58,13 +60,16 @@ function useSave() {
   return { save, pending };
 }
 
-export function SettingsView({ data }: { data: SettingsData }) {
+const TABS = ["stages", "shortlisting", "tags", "whatsapp", "interviewers", "keywords", "limits", "team"];
+
+export function SettingsView({ data, initialTab }: { data: SettingsData; initialTab?: string }) {
   return (
-    <Tabs defaultValue="stages">
+    <Tabs defaultValue={initialTab && TABS.includes(initialTab) ? initialTab : "stages"}>
       <TabsList>
         <TabsTrigger value="stages">Stages</TabsTrigger>
         <TabsTrigger value="shortlisting">Shortlisting</TabsTrigger>
         <TabsTrigger value="tags">Shortlist tags</TabsTrigger>
+        <TabsTrigger value="whatsapp">WhatsApp</TabsTrigger>
         <TabsTrigger value="interviewers">Interviewers</TabsTrigger>
         <TabsTrigger value="keywords">Role keywords</TabsTrigger>
         <TabsTrigger value="limits">Bottleneck limits</TabsTrigger>
@@ -74,6 +79,7 @@ export function SettingsView({ data }: { data: SettingsData }) {
       <TabsContent value="stages"><Stages data={data} /></TabsContent>
       <TabsContent value="shortlisting"><Shortlisting data={data} /></TabsContent>
       <TabsContent value="tags"><ShortlistTags data={data} /></TabsContent>
+      <TabsContent value="whatsapp"><WhatsAppSettings data={data.whatsapp} tagNames={data.tags.map((t) => t.name)} isAdmin={data.me.is_admin} /></TabsContent>
       <TabsContent value="interviewers"><Interviewers data={data} /></TabsContent>
       <TabsContent value="keywords"><Keywords data={data} /></TabsContent>
       <TabsContent value="limits"><Limits data={data} /></TabsContent>
@@ -541,7 +547,14 @@ function Shortlisting({ data }: { data: SettingsData }) {
     const h = Number(hos), z = Number(zbm);
     if (!(h >= 0 && h <= 1000) || !(z >= 0 && z <= 1000)) return toast.error("Minimum salary must be a number of lakhs, e.g. 24 or 4.5.");
     const list = [...new Set(places.split(/[,\n]/).map((p) => p.trim()).filter(Boolean))];
-    const value: ShortlistRules = { enabled, minLakhs: { HOS: h, ZBM: z }, excludeFreshers: freshers, missingSalary: missing, excludedPlaces: list };
+    const value: ShortlistRules = {
+      enabled,
+      minLakhs: { HOS: h, ZBM: z },
+      excludeFreshers: freshers,
+      missingSalary: missing,
+      excludedPlaces: list,
+      reviewMinLakhs: { HOS: null, ZBM: null },
+    };
     await save(() => supabase.from("app_settings").upsert({ key: "shortlist_rules", value }), "Shortlisting rules saved. The next Naukri upload uses them.");
   }
 
@@ -559,12 +572,12 @@ function Shortlisting({ data }: { data: SettingsData }) {
           <label className="grid gap-1.5 text-sm">
             <span className="font-medium">HOS: minimum annual salary</span>
             <div className="flex items-center gap-2"><Input type="number" min={0} step="0.1" value={hos} onChange={(e) => setHos(e.target.value)} className="w-28" /> LPA</div>
-            <span className="text-xs text-muted-foreground">Below this = not shortlisted. Default 24.</span>
+            <span className="text-xs text-muted-foreground">Below this = not shortlisted. Default 20.</span>
           </label>
           <label className="grid gap-1.5 text-sm">
             <span className="font-medium">ZBM: minimum annual salary</span>
             <div className="flex items-center gap-2"><Input type="number" min={0} step="0.1" value={zbm} onChange={(e) => setZbm(e.target.value)} className="w-28" /> LPA</div>
-            <span className="text-xs text-muted-foreground">Below this = not shortlisted. Default 4.</span>
+            <span className="text-xs text-muted-foreground">Below this = not shortlisted. Default 5.</span>
           </label>
         </div>
         <label className="grid gap-1.5 text-sm">

@@ -5,7 +5,11 @@ import { NextResponse, type NextRequest } from "next/server";
  * Runs on every request: refreshes the login session cookie and
  * sends anyone who is not logged in to /login.
  */
+/** Called by outside services, not people: no login. Each route checks its own signature. */
+const PUBLIC_API = ["/api/aisensy/webhook"];
+
 export async function updateSession(request: NextRequest) {
+  if (PUBLIC_API.includes(request.nextUrl.pathname)) return NextResponse.next({ request });
   let response = NextResponse.next({ request });
 
   const supabase = createServerClient(

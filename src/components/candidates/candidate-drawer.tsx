@@ -1,7 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useMemo, useState } from "react";
-import { ArrowRightLeft, CalendarClock, Download, ExternalLink, Loader2, Mail, Tag as TagIcon, Trash2, Upload, UserRound, Users } from "lucide-react";
+import { ArrowRightLeft, CalendarClock, Download, ExternalLink, Loader2, Mail, MessageCircle, MessageSquareReply, Tag as TagIcon, Trash2, Upload, UserRound, Users } from "lucide-react";
 import { toast } from "sonner";
 import { RESCHEDULED_COLOR, sourceLabel } from "@/lib/candidates/rescheduled";
 import { formatInterviewTime } from "@/lib/interview-list/parse";
@@ -18,6 +18,8 @@ import { DeleteDialog } from "./delete-dialog";
 import { InterviewerDialog, MoveDialog } from "./move-dialog";
 import type { Viewer } from "@/lib/viewer";
 import Link from "next/link";
+import type { WhatsAppStatus } from "@/lib/whatsapp/webhook";
+import { WhatsAppStatusBadge } from "@/components/whatsapp/status";
 
 type Detail = CandidateRow & {
   raw: Record<string, string | null>;
@@ -25,6 +27,20 @@ type Detail = CandidateRow & {
   naukri_pipeline_stage: string | null;
   upload_file_name: string | null;
   created_by_name: string | null;
+};
+
+type WaMessage = {
+  id: string;
+  campaign: string;
+  campaign_label: string | null;
+  status: WhatsAppStatus;
+  error: string | null;
+  reply_text: string | null;
+  replies: number;
+  created_at: string;
+  delivered_at: string | null;
+  read_at: string | null;
+  last_reply_at: string | null;
 };
 
 /** Side panel for one candidate: every detail, quick actions, and the full history timeline. */
@@ -46,6 +62,7 @@ export function CandidateDrawer({
   const supabase = useMemo(() => createClient(), []);
   const [detail, setDetail] = useState<Detail | null>(null);
   const [history, setHistory] = useState<HistoryEvent[] | null>(null);
+  const [whatsApp, setWhatsApp] = useState<WaMessage[]>([]);
   const [error, setError] = useState<string | null>(null);
   const [moveOpen, setMoveOpen] = useState(false);
   const [interviewerOpen, setInterviewerOpen] = useState(false);
@@ -53,10 +70,18 @@ export function CandidateDrawer({
 
   const load = useCallback(async () => {
     if (!candidateId) return;
-    const [c, h] = await Promise.all([
+    const [c, h, w] = await Promise.all([
       supabase.rpc("get_candidate", { p_id: candidateId }),
       supabase.rpc("candidate_history", { p_id: candidateId }),
+      // Interviewer logins can't read WhatsApp messages (empty); before 0017_whatsapp.sql the table is missing (ignored).
+      supabase
+        .from("whatsapp_messages")
+        .select("id, campaign, campaign_label, status, error, reply_text, replies, created_at, delivered_at, read_at, last_reply_at")
+        .eq("candidate_id", candidateId)
+        .order("created_at", { ascending: false })
+        .limit(20),
     ]);
+    setWhatsApp(w.error ? [] : ((w.data ?? []) as WaMessage[]));
     if (c.error || h.error) return setError((c.error ?? h.error)!.message);
     setError(null);
     setDetail(c.data as Detail);
@@ -207,6 +232,36 @@ export function CandidateDrawer({
                 ]}
               />
 
+              {whatsApp.length > 0 && (
+                <section>
+                  <h3 className="mb-2 text-xs font-semibold uppercase tracking-wide text-muted-foreground">WhatsApp</h3>
+                  <ul className="space-y-2">
+                    {whatsApp.map((m) => (
+                      <li key={m.id} className="rounded-lg border p-2.5 text-sm">
+                        <div className="flex flex-wrap items-center justify-between gap-2">
+                          <span className="font-medium">{m.campaign_label ?? m.campaign}</span>
+                          <WhatsAppStatusBadge status={m.status} />
+                        </div>
+                        <p className="text-xs text-muted-foreground">
+                          Sent {formatDateTime(m.created_at)}
+                          {m.read_at ? ` · read ${formatDateTime(m.read_at)}` : m.delivered_at ? ` · delivered ${formatDateTime(m.delivered_at)}` : ""}
+                        </p>
+                        {m.status === "failed" && m.error && <p className="text-xs text-red-700">{m.error}</p>}
+                        {m.reply_text && (
+                          <p className="mt-1.5 rounded-lg bg-emerald-50 px-2 py-1 text-xs whitespace-pre-wrap text-emerald-950">
+                            {m.reply_text}
+                            <span className="block text-[11px] text-emerald-800/70">
+                              {m.last_reply_at && formatDateTime(m.last_reply_at)}
+                              {m.replies > 1 && ` · latest of ${m.replies} replies`}
+                            </span>
+                          </p>
+                        )}
+                      </li>
+                    ))}
+                  </ul>
+                </section>
+              )}
+
               <section>
                 <h3 className="mb-3 text-xs font-semibold uppercase tracking-wide text-muted-foreground">History</h3>
                 {!history ? (
@@ -215,14 +270,14 @@ export function CandidateDrawer({
                   <ol className="relative space-y-4 border-l pl-5">
                     {history.map((e, i) => {
                       const { title, note } = describeEvent(e);
-                      const Icon = e.kind === "added" ? Upload : e.kind === "export" ? Download : e.kind === "interviewer_change" ? UserRound : e.kind === "tag_change" ? TagIcon : e.kind === "reschedule" ? CalendarClock : e.kind === "email_sent" ? Mail : ArrowRightLeft;
+                      const Icon = e.kind === "added" ? Upload : e.kind === "export" ? Download : e.kind === "interviewer_change" ? UserRound : e.kind === "tag_change" ? TagIcon : e.kind === "reschedule" ? CalendarClock : e.kind === "email_sent" ? Mail : e.kind === "whatsapp_sent" ? MessageCircle : e.kind === "whatsapp_reply" ? MessageSquareReply : ArrowRightLeft;
                       return (
                         <li key={i} className="relative">
                           <span
                             className={cn(
                               "absolute -left-[31px] flex size-5 items-center justify-center rounded-full border bg-card",
                               e.kind === "stage_change" && "border-primary text-primary",
-                              e.kind === "export" && "border-emerald-500 text-emerald-600",
+                              (e.kind === "export" || e.kind === "whatsapp_sent" || e.kind === "whatsapp_reply") && "border-emerald-500 text-emerald-600",
                             )}
                           >
                             <Icon className="size-3" />
@@ -230,7 +285,7 @@ export function CandidateDrawer({
                           <p className="text-sm font-medium">{title}</p>
                           {note && <p className="text-xs text-muted-foreground">{note}</p>}
                           <p className="text-xs text-muted-foreground">
-                            {formatDateTime(e.at)} · {e.user_name ?? "system"}
+                            {formatDateTime(e.at)} · {e.user_name ?? (e.kind === "whatsapp_reply" ? "via AI Sensy" : "system")}
                           </p>
                         </li>
                       );
