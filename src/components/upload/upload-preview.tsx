@@ -1,11 +1,12 @@
 "use client";
 
+import { useState } from "react";
 import { AlertTriangle, Ban, CheckCircle2, Copy, FileWarning, Filter, HandCoins, HelpCircle, Info, Users } from "lucide-react";
 import { normaliseName } from "@/lib/naukri/clean";
 import type { Match } from "@/lib/naukri/dedupe";
 import type { FlagDecision, Plan, PlannedRow, RoleDecision } from "@/lib/naukri/plan";
 import type { ParseResult } from "@/lib/naukri/types";
-import { describeRules, reviewBandLabel, type ShortlistRules } from "@/lib/naukri/shortlist";
+import { describeRules, salaryRangeOf, salaryRanges, type ShortlistRules } from "@/lib/naukri/shortlist";
 import { formatDate } from "@/lib/dates";
 import { ROLE_COLORS } from "@/lib/brand";
 import { cn } from "@/lib/utils";
@@ -32,14 +33,14 @@ export interface UploadPreviewProps {
   reviewPicks: Record<number, boolean>;
   onReviewPick: (row: number, on: boolean) => void;
   onBulkReview: (on: boolean) => void;
+  onReviewPickMany: (rows: number[], on: boolean) => void;
 }
 
 export function UploadPreview(props: UploadPreviewProps) {
   const { parse, plan } = props;
   const warningsCount = plan.toImport.filter((r) => r.parsed.warnings.length).length;
   const needsAttention = plan.possibleRows.length ? "possible" : plan.unassignedRows.length ? "unassigned" : "new";
-  const bandLabels = (["HOS", "ZBM"] as const).map((r) => reviewBandLabel(props.rules, r)).filter(Boolean) as string[];
-  const bandTitle = bandLabels.join(" / ") || "Review band";
+  const bandTitle = "Salary only";
 
   return (
     <div className="flex flex-col gap-6">
@@ -55,10 +56,8 @@ export function UploadPreview(props: UploadPreviewProps) {
               {plan.counts.review > 0 && (
                 <>
                   {" · "}
-                  <b className="text-sky-700">
-                    {plan.counts.review} {bandTitle} to pick by hand
-                  </b>
-                  <span className="text-muted-foreground"> ({plan.counts.reviewPicked} picked)</span>
+                  of them <b className="text-sky-700">{plan.counts.review} only because of salary</b>
+                  <span className="text-muted-foreground"> (see the Salary only tab; {plan.counts.reviewPicked} picked to add)</span>
                 </>
               )}
             </>
@@ -99,7 +98,7 @@ export function UploadPreview(props: UploadPreviewProps) {
           <TabsTrigger value="new">New <Count n={plan.newRows.length} /></TabsTrigger>
           {props.applyRules && plan.counts.review > 0 && (
             <TabsTrigger value="review">
-              {bandTitle} (optional) <Count n={plan.counts.review} />
+              Salary only <Count n={plan.counts.review} />
             </TabsTrigger>
           )}
           {props.applyRules && <TabsTrigger value="notshortlisted">Not shortlisted <Count n={plan.counts.notShortlisted} warn /></TabsTrigger>}
@@ -117,18 +116,7 @@ export function UploadPreview(props: UploadPreviewProps) {
         </TabsContent>
 
         <TabsContent value="review">
-          <Explain>
-            Meet every rule except salary: <b>{bandTitle}</b>, not Delhi NCR, not freshers. They are <b>not added</b> unless you tick them.
-            Ticked people go through the usual duplicate check and join <b>Shortlisted</b> with the rest. The others are saved in Upload History as not shortlisted.
-          </Explain>
-          <BulkBar>
-            <span className="text-sm text-muted-foreground">
-              {plan.counts.reviewPicked} of {plan.counts.review} picked
-            </span>
-            <Button size="sm" variant="outline" onClick={() => props.onBulkReview(true)}>Select all {plan.counts.review}</Button>
-            <Button size="sm" variant="ghost" onClick={() => props.onBulkReview(false)} disabled={!plan.counts.reviewPicked}>Clear</Button>
-          </BulkBar>
-          <ReviewList rows={plan.reviewRows} picks={props.reviewPicks} onPick={props.onReviewPick} />
+          <SalaryOnly rows={plan.reviewRows} rules={props.rules} picks={props.reviewPicks} onPick={props.onReviewPick} onPickMany={props.onReviewPickMany} />
         </TabsContent>
 
         <TabsContent value="notshortlisted">
@@ -451,6 +439,110 @@ function CompleteList({ rows }: { rows: PlannedRow[] }) {
         ))}
       </TableBody>
     </Table>
+  );
+}
+
+/**
+ * "Salary only": turned away only because the salary is below the minimum (not Delhi NCR, not a fresher,
+ * salary given). Counted by range; tick people or add a whole range. Not added unless ticked.
+ */
+function SalaryOnly({
+  rows,
+  rules,
+  picks,
+  onPick,
+  onPickMany,
+}: {
+  rows: PlannedRow[];
+  rules: ShortlistRules;
+  picks: Record<number, boolean>;
+  onPick: (row: number, on: boolean) => void;
+  onPickMany: (rows: number[], on: boolean) => void;
+}) {
+  const [range, setRange] = useState<string>("all");
+  const groups = (["HOS", "ZBM"] as const).map((role) => ({
+    role,
+    min: rules.minLakhs[role],
+    ranges: salaryRanges(role, rules).map((r) => {
+      const inRange = rows.filter((x) => x.role === role && salaryRangeOf(role, x.parsed.candidate.salary_lakhs, rules)?.key === r.key);
+      return { ...r, rows: inRange, picked: inRange.filter((x) => picks[x.parsed.rowNumber]).length };
+    }),
+  }));
+  const shown = range === "all" ? rows : rows.filter((x) => x.role && salaryRangeOf(x.role, x.parsed.candidate.salary_lakhs, rules)?.key === range);
+  const picked = rows.filter((x) => picks[x.parsed.rowNumber]).length;
+  const nums = (list: PlannedRow[]) => list.map((x) => x.parsed.rowNumber);
+  return (
+    <>
+      <Explain>
+        Not shortlisted <b>only because of salary</b>: not Delhi NCR, not freshers, salary given. They are <b>not added</b> unless you tick them (one by one, or a whole range).
+        Ticked people go through the usual duplicate check and join <b>Shortlisted</b> with the rest; the others are saved in Upload History as not shortlisted.
+      </Explain>
+      <div className="mb-4 grid gap-3 md:grid-cols-2">
+        {groups.map((g) => (
+          <div key={g.role} className="rounded-2xl border border-black/10 bg-white/50 p-3">
+            <p className="mb-2 text-sm font-semibold">
+              {g.role} <span className="font-normal text-muted-foreground">(below {g.min} LPA): {g.ranges.reduce((n, r) => n + r.rows.length, 0)}</span>
+            </p>
+            <table className="w-full text-sm">
+              <tbody>
+                {g.ranges.map((r) => (
+                  <tr key={r.key} className="border-t border-black/5">
+                    <td className="py-1.5">{r.label}</td>
+                    <td className="py-1.5 text-right font-semibold tabular-nums">{r.rows.length}</td>
+                    <td className="py-1.5 pl-3 text-xs text-muted-foreground tabular-nums">{r.picked ? `${r.picked} picked` : ""}</td>
+                    <td className="py-1.5 text-right whitespace-nowrap">
+                      <Button size="sm" variant="ghost" className="h-7 px-2 text-xs" disabled={!r.rows.length} onClick={() => setRange(r.key)}>
+                        See
+                      </Button>
+                      {r.rows.length === 0 ? null : r.picked < r.rows.length ? (
+                        <Button size="sm" variant="outline" className="h-7 px-2 text-xs" onClick={() => onPickMany(nums(r.rows), true)}>
+                          Add all {r.rows.length}
+                        </Button>
+                      ) : (
+                        <Button size="sm" variant="ghost" className="h-7 px-2 text-xs" onClick={() => onPickMany(nums(r.rows), false)}>
+                          Remove
+                        </Button>
+                      )}
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        ))}
+      </div>
+      <BulkBar>
+        <div className="flex flex-wrap gap-1">
+          <RangeChip on={range === "all"} onClick={() => setRange("all")}>All {rows.length}</RangeChip>
+          {groups.flatMap((g) =>
+            g.ranges
+              .filter((r) => r.rows.length)
+              .map((r) => (
+                <RangeChip key={r.key} on={range === r.key} onClick={() => setRange(r.key)}>
+                  {g.role} {r.label.replace(" LPA", "")} · {r.rows.length}
+                </RangeChip>
+              )),
+          )}
+        </div>
+        <span className="ml-auto text-sm text-muted-foreground">{picked} picked</span>
+        <Button size="sm" variant="ghost" onClick={() => onPickMany(nums(rows), false)} disabled={!picked}>
+          Clear all
+        </Button>
+      </BulkBar>
+      <ReviewList rows={shown} picks={picks} onPick={onPick} />
+    </>
+  );
+}
+
+function RangeChip({ on, onClick, children }: { on: boolean; onClick: () => void; children: React.ReactNode }) {
+  return (
+    <button
+      type="button"
+      onClick={onClick}
+      className={cn("rounded-full border px-3 py-1 text-xs font-medium", on ? "border-primary bg-primary text-primary-foreground" : "border-black/10 bg-white/60 hover:bg-white")}
+    >
+      {children}
+    </button>
   );
 }
 

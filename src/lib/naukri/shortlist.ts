@@ -6,8 +6,9 @@
  *   • Annual salary at least the role's minimum: HOS 20 LPA, ZBM 5 LPA (below it = not shortlisted).
  *   • Not from the Delhi NCR region (current location).
  *   • No freshers.
- *   • (Marigold's "pick by hand" salary band was tried and dropped: below the minimum = not shortlisted.
- *     The code for it stays, switched off, and Settings no longer shows it.)
+ *   • "Salary only" (Parijat): someone whose ONLY problem is a salary below the minimum (salary given,
+ *     not Delhi NCR, not a fresher) is still not imported, but listed apart in the preview by salary
+ *     range (HOS below 10 · 10–15 · 15–20 LPA; ZBM below 3 · 3–4 · 4–5 LPA) to tick and add by hand.
  * Pure functions, unit-tested.
  */
 import type { CandidateInput, Role } from "./types";
@@ -18,7 +19,7 @@ export interface ShortlistRules {
   excludeFreshers: boolean;
   excludedPlaces: string[]; // current location matching any of these = not shortlisted
   missingSalary: "reject" | "keep"; // no salary in the file
-  reviewMinLakhs: Record<Role, number | null>; // salary from this up to the minimum = "to review"; null = off
+  reviewMinLakhs: Record<Role, number | null>; // salary from this up to the minimum can be picked by hand; null = off
 }
 
 /** The National Capital Region: Delhi, and the NCR districts of Haryana, Uttar Pradesh and Rajasthan. */
@@ -42,7 +43,7 @@ export const DEFAULT_SHORTLIST_RULES: ShortlistRules = {
   excludeFreshers: true,
   excludedPlaces: DELHI_NCR_PLACES,
   missingSalary: "reject",
-  reviewMinLakhs: { HOS: null, ZBM: null },
+  reviewMinLakhs: { HOS: 0, ZBM: 0 }, // any salary below the minimum ("Salary only")
 };
 
 /** Settings value → rules (anything missing falls back to the defaults). */
@@ -58,8 +59,8 @@ export function readShortlistRules(value: unknown): ShortlistRules {
     excludeFreshers: typeof v.excludeFreshers === "boolean" ? v.excludeFreshers : DEFAULT_SHORTLIST_RULES.excludeFreshers,
     excludedPlaces: Array.isArray(v.excludedPlaces) ? v.excludedPlaces.filter((p): p is string => typeof p === "string" && !!p.trim()) : DELHI_NCR_PLACES,
     missingSalary: v.missingSalary === "keep" ? "keep" : "reject",
-    // The pick-by-hand band is switched off for good (a value saved while it existed is ignored).
-    reviewMinLakhs: { HOS: null, ZBM: null },
+    // "Salary only" covers every salary below the minimum (a value saved for Marigold's 12–24 band is ignored).
+    reviewMinLakhs: { HOS: 0, ZBM: 0 },
   };
 }
 
@@ -121,7 +122,38 @@ export function inReviewBand(
 export function reviewBandLabel(rules: ShortlistRules, role: Role): string | null {
   const from = rules.reviewMinLakhs[role];
   if (from === null || from >= rules.minLakhs[role]) return null;
+  if (from === 0) return `${role} below ${lakhs(rules.minLakhs[role])}`;
   return `${role} ${Number.isInteger(from) ? from : from.toFixed(1)}–${Number.isInteger(rules.minLakhs[role]) ? rules.minLakhs[role] : rules.minLakhs[role].toFixed(1)} LPA`;
+}
+
+/** Where the "Salary only" ranges are cut, per role (lakhs). Cuts at or above the minimum are dropped. */
+const RANGE_CUTS: Record<Role, number[]> = { HOS: [10, 15], ZBM: [3, 4] };
+
+export interface SalaryRange {
+  key: string;
+  label: string; // "Below 10 LPA", "10–15 LPA", "15–20 LPA"
+  from: number;
+  to: number; // up to, not including
+}
+
+/** The salary ranges below a role's minimum, e.g. HOS (min 20): below 10 · 10–15 · 15–20. */
+export function salaryRanges(role: Role, rules: ShortlistRules): SalaryRange[] {
+  const min = rules.minLakhs[role];
+  const cuts = RANGE_CUTS[role].filter((c) => c > 0 && c < min);
+  const edges = [0, ...cuts, min];
+  const n = (x: number) => (Number.isInteger(x) ? String(x) : x.toFixed(1));
+  return edges.slice(0, -1).map((from, i) => ({
+    key: `${role}-${i}`,
+    from,
+    to: edges[i + 1],
+    label: from === 0 ? `Below ${n(edges[i + 1])} LPA` : `${n(from)}–${n(edges[i + 1])} LPA`,
+  }));
+}
+
+/** The range a salary falls in (below the minimum), or null. */
+export function salaryRangeOf(role: Role, salary: number | null | undefined, rules: ShortlistRules): SalaryRange | null {
+  if (salary === null || salary === undefined) return null;
+  return salaryRanges(role, rules).find((r) => salary >= r.from && salary < r.to) ?? null;
 }
 
 /** Short summary for the preview, e.g. "HOS ≥ 24 LPA · ZBM ≥ 4 LPA · not Delhi NCR · no freshers". */
@@ -132,9 +164,5 @@ export function describeRules(r: ShortlistRules): string {
     r.excludedPlaces.length ? "not Delhi NCR" : null,
     r.excludeFreshers ? "no freshers" : null,
     r.missingSalary === "reject" ? "salary must be given" : null,
-    ...(["HOS", "ZBM"] as const).map((role) => {
-      const l = reviewBandLabel(r, role);
-      return l ? `${l} listed to pick by hand` : null;
-    }),
   ].filter(Boolean).join(" · ");
 }

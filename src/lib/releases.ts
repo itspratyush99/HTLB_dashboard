@@ -1,7 +1,7 @@
 /**
  * Every update of the HTLB Candidate Tracker is named after a flower, in alphabetical order
  * (the way Android used sweets: Lollipop, KitKat…). Add the next release at the top.
- * Next names: Parijat, Rose, Sunflower, Tulip…
+ * Next names: Rose, Sunflower, Tulip…
  */
 export interface Release {
   name: string;
@@ -10,6 +10,14 @@ export interface Release {
 }
 
 export const RELEASES: Release[] = [
+  {
+    name: "Parijat",
+    date: "2026-12-11",
+    highlights: [
+      "Naukri upload: new Salary only tab, people turned away only because of salary (not Delhi NCR, not freshers), counted by range",
+      "HOS ranges below 10 · 10–15 · 15–20 LPA, ZBM below 3 · 3–4 · 4–5 LPA, each with Add all, plus tick boxes for single people",
+    ],
+  },
   {
     name: "Orchid",
     date: "2026-12-11",
