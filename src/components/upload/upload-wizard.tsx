@@ -37,7 +37,7 @@ export function UploadWizard() {
   const [step, setStep] = useState<Step>({ name: "pick" });
   const [roleDecisions, setRoleDecisions] = useState<Record<number, RoleDecision>>({});
   const [flagDecisions, setFlagDecisions] = useState<Record<number, FlagDecision>>({});
-  const [reviewPicks, setReviewPicks] = useState<Record<number, boolean>>({}); // e.g. HOS 12–24 LPA picked to add
+  const [reviewPicks, setReviewPicks] = useState<Record<number, boolean>>({}); // "Salary only" people picked to add
   const [applyRules, setApplyRules] = useState(true); // shortlisting for this upload (Settings decides the default)
 
   const preview = step.name === "preview" ? step : null;
@@ -182,6 +182,7 @@ export function UploadWizard() {
             reviewPicks={reviewPicks}
             onReviewPick={(row, on) => setReviewPicks((s) => ({ ...s, [row]: on }))}
             onBulkReview={(on) => setReviewPicks(on ? Object.fromEntries(plan.reviewRows.map((r) => [r.parsed.rowNumber, true])) : {})}
+            onReviewPickMany={(rows, on) => setReviewPicks((s) => ({ ...s, ...Object.fromEntries(rows.map((r) => [r, on])) }))}
           />
           <div className="glass glass-strong sticky bottom-0 -mx-4 flex flex-wrap items-center justify-between gap-3 rounded-none border-x-0 border-b-0 px-4 py-3 pb-[calc(0.75rem+env(safe-area-inset-bottom))]">
             <p className="text-sm">

@@ -27,8 +27,8 @@ export interface Plan {
   possibleRows: PlannedRow[];
   completeRows: PlannedRow[]; // fill in details of people added from a test file
   unassignedRows: PlannedRow[]; // role could not be detected (whatever the user chose)
-  notShortlistedRows: PlannedRow[]; // turned away by the shortlisting rules: never imported
-  reviewRows: PlannedRow[]; // review band (e.g. HOS 12–24 LPA): imported only the ones picked
+  notShortlistedRows: PlannedRow[]; // turned away by the shortlisting rules and not picked: not imported
+  reviewRows: PlannedRow[]; // "Salary only" (salary below the minimum is the one reason): imported only if picked
   toImport: PlannedRow[];
   counts: {
     total: number;
@@ -87,7 +87,7 @@ export function buildPlan(
   const possibleRows = rows.filter((r) => r.classification?.kind === "possible");
   const completeRows = rows.filter((r) => r.classification?.kind === "complete");
   const unassignedRows = rows.filter((r) => r.parsed.candidate.role === null);
-  const notShortlistedRows = rows.filter((r) => r.notShortlisted && !r.review);
+  const notShortlistedRows = rows.filter((r) => r.notShortlisted); // includes salary-only rows not picked
   const reviewRows = rows.filter((r) => r.review);
   const decision = (r: PlannedRow) => flagDecisions[r.parsed.rowNumber] ?? "skip";
   const toImport = [...newRows, ...possibleRows.filter((r) => decision(r) === "add")].sort(
@@ -185,18 +185,16 @@ export function toImportRequest(
     shortlist: {
       rules: rulesText,
       // Everyone not imported because of the rules: the hard "no"s and the review-band rows not picked.
-      notShortlisted: [...plan.notShortlistedRows, ...plan.reviewRows.filter((r) => !r.picked)]
-        .sort((a, b) => a.parsed.rowNumber - b.parsed.rowNumber)
-        .map((r) => ({
+      notShortlisted: plan.notShortlistedRows.map((r) => ({
         row: r.parsed.rowNumber,
         name: r.parsed.candidate.name,
         role: r.role!,
         location: r.parsed.candidate.current_location,
         salary_lakhs: r.parsed.candidate.salary_lakhs,
         experience: r.parsed.candidate.total_exp_text,
-        reasons: r.review ? [...(r.notShortlisted ?? []), "In the review band, not picked"] : (r.notShortlisted ?? []),
+        reasons: r.notShortlisted ?? [],
       })),
-      // Review-band people added by hand (e.g. HOS 12–24 LPA).
+      // "Salary only" people added by hand.
       picked: plan.reviewRows
         .filter((r) => r.picked)
         .map((r) => ({ row: r.parsed.rowNumber, name: r.parsed.candidate.name, role: r.role!, salary_lakhs: r.parsed.candidate.salary_lakhs })),
