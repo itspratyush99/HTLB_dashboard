@@ -23,7 +23,7 @@ export function describeEvent(e: HistoryEvent): { title: string; note?: string }
       return { title: `Added by hand in ${s(d.stage) ?? "Shortlisted"}` };
     case "email_sent":
       return {
-        title: d.mode === "resend" ? "Welcome email sent again" : "Welcome email sent",
+        title: `${d.kind === "assessment" ? "Assessment" : "Welcome"} email sent${d.mode === "resend" ? " again" : ""}`,
         note: [s(d.to) ? `To ${d.to}` : null, d.loi_attached === true ? "with the Letter of Intent" : null].filter(Boolean).join(" · ") || undefined,
       };
     case "whatsapp_sent":

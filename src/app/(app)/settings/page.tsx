@@ -2,6 +2,7 @@ import { createClient, getCurrentProfile, requireFullMember } from "@/lib/supaba
 import { PageHeader } from "@/components/page-header";
 import { SettingsView, type SettingsData } from "@/components/settings/settings-view";
 import { readShortlistRules } from "@/lib/naukri/shortlist";
+import { readEmailSettings } from "@/lib/mail/assessment";
 import { aiSensyKeySet } from "@/lib/whatsapp/aisensy";
 import { CAMPAIGNS_KEY, readCampaigns } from "@/lib/whatsapp/campaigns";
 
@@ -62,6 +63,7 @@ export default async function SettingsPage({ searchParams }: { searchParams: Pro
     tags: (tags.data ?? []).map((t) => ({ ...t, candidates: perTag[t.id] ?? 0 })),
     testStageId: Number(settings.data?.find((s) => s.key === "test_cleared_stage_id")?.value) || null,
     mailStageId: Number(settings.data?.find((s) => s.key === "mail_stage_id")?.value) || null,
+    emailSettings: settings.data?.some((s) => s.key === "email_settings") ? readEmailSettings(settings.data.find((s) => s.key === "email_settings")?.value) : null,
     shortlistRules: readShortlistRules(settings.data?.find((s) => s.key === "shortlist_rules")?.value),
     whatsapp: {
       campaigns: readCampaigns(settings.data?.find((s) => s.key === CAMPAIGNS_KEY)?.value),

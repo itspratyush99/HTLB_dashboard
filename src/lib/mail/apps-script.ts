@@ -30,22 +30,35 @@ export interface MailerStatus {
   error?: string;
 }
 
-function config(): { url: string; secret: string } | null {
-  const url = process.env.MAIL_APPS_SCRIPT_URL?.trim();
-  const secret = process.env.MAIL_APPS_SCRIPT_SECRET?.trim();
+/** Which Google account sends: the usual one (welcome emails) or HR (assessment emails). Each has its own script. */
+export type MailAccount = "default" | "hr";
+
+function config(account: MailAccount): { url: string; secret: string } | null {
+  const hr = account === "hr";
+  const url = (hr ? process.env.MAIL_HR_APPS_SCRIPT_URL : process.env.MAIL_APPS_SCRIPT_URL)?.trim();
+  const secret = (hr ? process.env.MAIL_HR_APPS_SCRIPT_SECRET : process.env.MAIL_APPS_SCRIPT_SECRET)?.trim();
   return url && secret ? { url, secret } : null;
 }
 
 export const NOT_SET_UP =
   "Sending isn't set up yet: add MAIL_APPS_SCRIPT_URL and MAIL_APPS_SCRIPT_SECRET in Vercel (README → Mail setup), then redeploy.";
 
-export function mailerConfigured(): boolean {
-  return config() !== null;
+export function mailerConfigured(account: MailAccount = "default"): boolean {
+  return config(account) !== null;
 }
 
-async function post(body: Record<string, unknown>, timeoutMs: number): Promise<Record<string, unknown>> {
-  const cfg = config();
-  if (!cfg) throw new Error(NOT_SET_UP);
+export const HR_NOT_SET_UP =
+  "The HR sending account isn't set up yet: add MAIL_HR_APPS_SCRIPT_URL and MAIL_HR_APPS_SCRIPT_SECRET (README → Mail setup), then redeploy.";
+
+/** Preview deployments never send unless EMAIL_DRY_RUN=false; elsewhere EMAIL_DRY_RUN=true switches sending off. */
+function dryRun(): boolean {
+  const v = process.env.EMAIL_DRY_RUN?.trim().toLowerCase();
+  return v === "true" || (process.env.VERCEL_ENV === "preview" && v !== "false");
+}
+
+async function post(body: Record<string, unknown>, timeoutMs: number, account: MailAccount): Promise<Record<string, unknown>> {
+  const cfg = config(account);
+  if (!cfg) throw new Error(account === "hr" ? HR_NOT_SET_UP : NOT_SET_UP);
   let res: Response;
   try {
     // Apps Script answers a POST with a redirect to the result; fetch follows it.
@@ -73,7 +86,10 @@ async function post(body: Record<string, unknown>, timeoutMs: number): Promise<R
   }
 }
 
-export async function sendViaAppsScript(req: MailRequest): Promise<MailerResult> {
+export async function sendViaAppsScript(req: MailRequest, account: MailAccount = "default"): Promise<MailerResult> {
+  // Reported as a failure so a dry run is never logged as sent.
+  if (dryRun()) return { ok: false, error: "Dry run: nothing was sent." };
+  const hr = account === "hr";
   try {
     const r = await post(
       {
@@ -84,11 +100,12 @@ export async function sendViaAppsScript(req: MailRequest): Promise<MailerResult>
         html: req.html,
         text: req.text,
         fromName: process.env.MAIL_FROM_NAME?.trim() || "HTLB Systems",
-        from: process.env.MAIL_FROM_ADDRESS?.trim() || "",
-        replyTo: process.env.MAIL_REPLY_TO?.trim() || "recruitments@htlbsystems.com",
+        from: hr ? "" : process.env.MAIL_FROM_ADDRESS?.trim() || "",
+        replyTo: hr ? "hr@htlbsystems.com" : process.env.MAIL_REPLY_TO?.trim() || "recruitments@htlbsystems.com",
         attachments: req.attachments ?? [],
       },
       45_000,
+      account,
     );
     if (r.ok === true) {
       return { ok: true, messageId: typeof r.messageId === "string" ? r.messageId : null, remainingQuota: typeof r.remainingQuota === "number" ? r.remainingQuota : null };
@@ -100,9 +117,9 @@ export async function sendViaAppsScript(req: MailRequest): Promise<MailerResult>
 }
 
 export async function mailerStatus(): Promise<MailerStatus> {
-  if (!config()) return { ok: false, error: NOT_SET_UP };
+  if (!config("default")) return { ok: false, error: NOT_SET_UP };
   try {
-    const r = await post({ action: "ping" }, 15_000);
+    const r = await post({ action: "ping" }, 15_000, "default");
     if (r.ok !== true) return { ok: false, error: typeof r.error === "string" ? r.error : "The mail service refused the check." };
     return {
       ok: true,

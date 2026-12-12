@@ -1,14 +1,10 @@
 /** Server-only helpers for the Mail section: the template file and the public picture address. */
 import "server-only";
-import { readFileSync } from "node:fs";
-import path from "node:path";
+import { emailTemplate } from "./layout";
 
-let template: string | null = null;
-
-/** The welcome-email HTML exactly as designed (Email/htlb-email-kit/template/welcome-email.html). */
+/** The welcome (LOI) email: shared layout + its own content. */
 export function welcomeTemplate(): string {
-  template ??= readFileSync(path.join(process.cwd(), "src", "lib", "mail", "templates", "welcome-email.html"), "utf8");
-  return template;
+  return emailTemplate("loi");
 }
 
 /**
