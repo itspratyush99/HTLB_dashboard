@@ -60,7 +60,7 @@ function useSave() {
   return { save, pending };
 }
 
-const TABS = ["stages", "shortlisting", "tags", "whatsapp", "interviewers", "keywords", "limits", "team"];
+const TABS = ["stages", "shortlisting", "tags", "whatsapp", "interviewers", "keywords", "limits", "team", "email"];
 
 export function SettingsView({ data, initialTab }: { data: SettingsData; initialTab?: string }) {
   return (

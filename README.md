@@ -44,7 +44,7 @@ The internal recruitment panel of **HTLB Systems** for hiring **Zonal Business M
    - **Region:** **South Asia (Mumbai)**.
 3. Click **Create new project** and wait 1–2 minutes.
 
-### 1.2 Create the database (18 SQL files, in order)
+### 1.2 Create the database (19 SQL files, in order)
 The files are in `supabase/migrations/`. For **each file, in this order**:
 1. Open **SQL Editor → New query**.
 2. Open the file in Notepad or TextEdit, select all, copy, and paste it into the editor.
@@ -70,8 +70,9 @@ The files are in `supabase/migrations/`. For **each file, in this order**:
 | 16 | `0016_mail.sql` | **Mail** page: the Selected stage, "can send email" permission, drafts and the email log |
 | 17 | `0017_whatsapp.sql` | WhatsApp sends through AI Sensy, delivered / read / replies |
 | 18 | `0018_test_progress.sql` | Test Not Started / Test In Progress stages, test results on candidates (Test tab) |
+| 19 | `0019_email_types.sql` | Assessment email (HR account) next to the welcome email; Settings → Email content (admins) |
 
-> Supabase may warn about **"destructive operations"** on files 2, 4, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17 and 18. That's expected: they replace a helper column or function with a newer version. **Run query** is safe, and no candidate data is removed.
+> Supabase may warn about **"destructive operations"** on files 2, 4, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18 and 19. That's expected: they replace a helper column or function with a newer version. **Run query** is safe, and no candidate data is removed.
 >
 > Run each file **once**. Running one twice can give "already exists" errors, which are harmless.
 
@@ -628,7 +629,7 @@ No data is lost. Free projects get no automatic backups, so consider Supabase Pr
 **Brand:** colours and names are in `src/lib/brand.ts` and `src/app/globals.css`. The logos are in `public/brand/`, and the app icons in `src/app/icon.png`, `apple-icon.png` and `favicon.ico`.
 
 ```
-supabase/migrations/        SQL files 0001–0016: run in order (one new file per release)
+supabase/migrations/        SQL files 0001–0019: run in order (one new file per release)
 apps-script/Mailer.gs       the Google Apps Script that sends the Mail page's emails
 src/app/(app)/mail/         Mail page, one candidate's compose page, and the server-only send actions
 src/app/mail-name/          public, signed name pictures for the welcome email
