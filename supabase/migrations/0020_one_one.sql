@@ -81,12 +81,55 @@ on conflict (key) do nothing;
 -- 2. Interviewers: Day.Schedule host + the login that sees their sessions ------------------------
 alter table public.interviewers
   add column if not exists dayschedule_user_id bigint,
-  add column if not exists profile_id uuid references public.profiles (id) on delete set null;
+  add column if not exists profile_id uuid references public.profiles (id) on delete set null,
+  -- Gets automatic 1:1 bookings. Off for everyone except Parul and Pratyush: an admin switches others on.
+  add column if not exists auto_book boolean not null default false;
 
 -- The hosts already on Day.Schedule (seen on the HOS / ZBM 1:1 Session events).
 update public.interviewers set dayschedule_user_id = 85611 where dayschedule_user_id is null and name ilike 'pratyush%';
 update public.interviewers set dayschedule_user_id = 85658 where dayschedule_user_id is null and name ilike 'parul%';
 update public.interviewers set dayschedule_user_id = 85657 where dayschedule_user_id is null and (name ilike 'umer%' or name ilike 'umar%');
+-- Only these two get automatic bookings to start with (run once: re-running doesn't switch anyone back on).
+do $$
+begin
+  if not exists (select 1 from public.app_settings where key = 'oneone_auto_book_seeded') then
+    update public.interviewers set auto_book = true where name ilike 'pratyush%' or name ilike 'parul%';
+    insert into public.app_settings (key, value) values ('oneone_auto_book_seeded', 'true');
+  end if;
+end $$;
+
+-- Only admins (or the server's sync) may change who gets automatic bookings or their Day.Schedule host.
+create or replace function public.interviewers_auto_book_guard()
+returns trigger
+language plpgsql set search_path = ''
+as $$
+begin
+  if (new.auto_book is distinct from old.auto_book or new.dayschedule_user_id is distinct from old.dayschedule_user_id
+      or new.profile_id is distinct from old.profile_id)
+     and auth.uid() is not null and not public.is_admin() then
+    raise exception 'Only admins can change automatic 1:1 settings for interviewers.';
+  end if;
+  return new;
+end;
+$$;
+drop trigger if exists interviewers_auto_book_guard on public.interviewers;
+create trigger interviewers_auto_book_guard before update on public.interviewers
+  for each row execute function public.interviewers_auto_book_guard();
+-- New interviewers never start with automatic bookings switched on (unless an admin adds them that way).
+create or replace function public.interviewers_auto_book_insert()
+returns trigger
+language plpgsql set search_path = ''
+as $$
+begin
+  if new.auto_book and auth.uid() is not null and not public.is_admin() then
+    new.auto_book := false;
+  end if;
+  return new;
+end;
+$$;
+drop trigger if exists interviewers_auto_book_insert on public.interviewers;
+create trigger interviewers_auto_book_insert before insert on public.interviewers
+  for each row execute function public.interviewers_auto_book_insert();
 
 -- The interviewer this login is, for the 1:1 tab (interviewer logins: their linked interviewer).
 create or replace function public.my_one_one_interviewer()

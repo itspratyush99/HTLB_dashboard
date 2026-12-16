@@ -14,7 +14,7 @@ export const RELEASES: Release[] = [
     name: "Rose",
     date: "2026-12-16",
     highlights: [
-      "Automatic 1:1s: every 2 hours the portal's test sheet is read, and everyone new at 50%+ gets the next free Day.Schedule slot (Parul and Pratyush in turn)",
+      "Automatic 1:1s: every 2 hours the portal's test sheet is read, and everyone new at 50%+ gets the next free Day.Schedule slot (Parul and Pratyush in turn; admins choose who else gets them)",
       "They move to 1:1 Aligned with that interviewer and get a WhatsApp with the date, time and Zoom link (held until 9 am at night)",
       "New 1:1 Aligned tab: your sessions by day with Join Zoom, and Selected / Rejected / No-show buttons (new stages), plus Rebook for no-shows",
       "Admins: sessions, no-shows, LOI sent and LOI received per interviewer, and sessions per week",

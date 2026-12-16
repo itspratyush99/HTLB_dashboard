@@ -49,7 +49,7 @@ export default async function SettingsPage({ searchParams }: { searchParams: Pro
   );
 
   // Settings → 1:1 (admins): interviewers with their Day.Schedule host, once 0020_one_one.sql has run.
-  const hosts = me?.is_admin ? await supabase.from("interviewers").select("id, name, is_active, dayschedule_user_id, profile_id").order("name") : null;
+  const hosts = me?.is_admin ? await supabase.from("interviewers").select("id, name, is_active, dayschedule_user_id, profile_id, auto_book").order("name") : null;
   const host = process.env.VERCEL_PROJECT_PRODUCTION_URL?.trim() || "htlb-dashboard.vercel.app";
 
   const setting = (key: string, fallback: number) => Number(settings.data?.find((s) => s.key === key)?.value ?? fallback);

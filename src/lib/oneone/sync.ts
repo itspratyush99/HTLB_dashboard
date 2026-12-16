@@ -31,6 +31,7 @@ export interface Interviewer {
   name: string;
   dayschedule_user_id: number | null;
   is_active: boolean;
+  auto_book: boolean;
 }
 
 export interface SyncContext {
@@ -64,7 +65,7 @@ export interface SyncSummary {
 export async function loadContext(db: SupabaseClient, now = new Date()): Promise<SyncContext> {
   const [settings, ivs, stage] = await Promise.all([
     db.from("app_settings").select("value").eq("key", "oneone").maybeSingle(),
-    db.from("interviewers").select("id, name, dayschedule_user_id, is_active").order("id"),
+    db.from("interviewers").select("id, name, dayschedule_user_id, is_active, auto_book").order("id"),
     db.from("app_settings").select("value").eq("key", "oneone_aligned_stage_id").maybeSingle(),
   ]);
   if (ivs.error) throw new Error(`Couldn't read interviewers: ${ivs.error.message}. Has 0020_one_one.sql been run?`);
@@ -85,7 +86,8 @@ export async function loadContext(db: SupabaseClient, now = new Date()): Promise
   };
 }
 
-const hostIds = (ctx: SyncContext) => new Set(ctx.interviewers.filter((i) => i.is_active && i.dayschedule_user_id).map((i) => Number(i.dayschedule_user_id)));
+/** Hosts that may get new bookings: active, linked to Day.Schedule, and switched on by an admin. */
+const hostIds = (ctx: SyncContext) => new Set(ctx.interviewers.filter((i) => i.is_active && i.auto_book && i.dayschedule_user_id).map((i) => Number(i.dayschedule_user_id)));
 const interviewerFor = (ctx: SyncContext, dsUser: number | null) => ctx.interviewers.find((i) => dsUser !== null && Number(i.dayschedule_user_id) === dsUser) ?? null;
 
 async function availabilityFor(ctx: SyncContext, role: Role): Promise<Availability> {
@@ -147,9 +149,10 @@ export async function bookOne(ctx: SyncContext, t: BookTarget): Promise<{ ok: tr
     const avail = await availabilityFor(ctx, t.role);
     const notBefore = new Date(ctx.now.getTime() + ctx.settings.leadMinutes * 60_000);
     const hosts = hostIds(ctx);
+    if (!hosts.size) return { ok: false, error: "No interviewer is switched on for automatic 1:1s (admins: 1:1 Aligned tab or Settings → 1:1).", noSlot: true };
     let lastError = "";
     for (let attempt = 0; attempt < 2 && !booking; attempt++) {
-      const slot = pickSlot(avail, { notBefore, taken: ctx.taken, load: ctx.load, hosts: hosts.size ? hosts : undefined });
+      const slot = pickSlot(avail, { notBefore, taken: ctx.taken, load: ctx.load, hosts });
       if (!slot) {
         if (!lastError) return { ok: false, error: "No free slot in the next 10 days.", noSlot: true };
         break;
@@ -367,6 +370,7 @@ export async function runSync(db: SupabaseClient, values: unknown[][] | null, tr
     picks.sort((a, b) => a.submittedAt.getTime() - b.submittedAt.getTime());
     if (!ctx.settings.bookingOn) summary.bookingOff = picks.length ? "Booking is switched off in Settings → 1:1." : undefined;
     else if (!dayScheduleKeySet()) summary.bookingOff = "DAYSCHEDULE_API_KEY is missing in Vercel.";
+    else if (picks.length && !hostIds(ctx).size) summary.bookingOff = "No interviewer is switched on for automatic 1:1s (admins: 1:1 Aligned tab or Settings → 1:1).";
     else {
       let n = 0;
       const full = new Set<Role>();

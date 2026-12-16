@@ -105,7 +105,7 @@ export async function saveOneOneSettings(input: OneOneSettings): Promise<{ ok: t
   return { ok: true };
 }
 
-export async function saveHosts(input: { id: number; dayschedule_user_id: number | null; profile_id: string | null }[]): Promise<{ ok: true } | Fail> {
+export async function saveHosts(input: { id: number; dayschedule_user_id: number | null; profile_id: string | null; auto_book: boolean }[]): Promise<{ ok: true } | Fail> {
   const me = await getCurrentProfile();
   if (!me?.is_admin) return { ok: false, error: "Only admins can change this." };
   const supabase = await createClient();
@@ -114,7 +114,8 @@ export async function saveHosts(input: { id: number; dayschedule_user_id: number
     const ds = h.dayschedule_user_id === null ? null : Math.round(Number(h.dayschedule_user_id));
     if (ds !== null && !(ds > 0)) return { ok: false, error: "A Day.Schedule host id must be a number." };
     if (h.profile_id !== null && !UUID.test(h.profile_id)) return { ok: false, error: "Invalid login." };
-    const { error } = await supabase.from("interviewers").update({ dayschedule_user_id: ds, profile_id: h.profile_id }).eq("id", h.id);
+    if (h.auto_book && !ds) return { ok: false, error: "Give the Day.Schedule host id before switching on automatic 1:1s." };
+    const { error } = await supabase.from("interviewers").update({ dayschedule_user_id: ds, profile_id: h.profile_id, auto_book: !!h.auto_book }).eq("id", h.id);
     if (error) return { ok: false, error: error.message };
   }
   revalidatePath("/settings");
@@ -139,4 +140,21 @@ export async function sendOneOneTest(input: { role: Role; mobile: string }): Pro
   const params = sessionParams(camp.params, { name: me.full_name, start, link: "https://zoom.us/j/0000000000", interviewer: "Parul", role: input.role });
   const r = await sendAiSensy({ campaignName: camp.campaign, destination: `91${mobile}`, userName: me.full_name, templateParams: params, source: "HTLB Tracker test" });
   return r.ok ? { ok: true, to: `+91 ${mobile}` } : { ok: false, error: r.error };
+}
+
+/** Admins: switch automatic 1:1 bookings on or off for one interviewer. */
+export async function setAutoBook(input: { id: number; on: boolean }): Promise<{ ok: true; name: string } | Fail> {
+  const me = await getCurrentProfile();
+  if (!me?.is_admin) return { ok: false, error: "Only admins can change who gets automatic 1:1s." };
+  if (!Number.isInteger(input.id)) return { ok: false, error: "Invalid interviewer." };
+  const supabase = await createClient();
+  const { data: iv } = await supabase.from("interviewers").select("name, dayschedule_user_id, is_active").eq("id", input.id).maybeSingle();
+  if (!iv) return { ok: false, error: "That interviewer no longer exists." };
+  if (input.on && !iv.dayschedule_user_id) return { ok: false, error: `Add ${iv.name}'s Day.Schedule host id in Settings → 1:1 first.` };
+  if (input.on && !iv.is_active) return { ok: false, error: `${iv.name} is removed from the interviewers list.` };
+  const { error } = await supabase.from("interviewers").update({ auto_book: !!input.on }).eq("id", input.id);
+  if (error) return { ok: false, error: error.message };
+  revalidatePath("/one-one");
+  revalidatePath("/settings");
+  return { ok: true, name: iv.name as string };
 }

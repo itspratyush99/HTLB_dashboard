@@ -6,7 +6,7 @@ import { AlertTriangle, CalendarClock, Check, CheckCircle2, ChevronDown, Clock, 
 import { toast } from "sonner";
 import type { Interviewer, Stage } from "@/lib/candidates/types";
 import type { Viewer } from "@/lib/viewer";
-import { rebook, setOutcome, syncNow } from "@/app/(app)/one-one/actions";
+import { rebook, setAutoBook, setOutcome, syncNow } from "@/app/(app)/one-one/actions";
 import { CandidateDrawer } from "@/components/candidates/candidate-drawer";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -28,6 +28,15 @@ export interface OneOneSession {
   whatsapp_error: string | null;
   source: "auto" | "rebook" | "linked";
   test_percentage: number | null;
+}
+
+export interface AutoBookHost {
+  id: number;
+  name: string;
+  color: string;
+  is_active: boolean;
+  dayschedule_user_id: number | null;
+  auto_book: boolean;
 }
 
 export interface OneOneNumbers {
@@ -77,6 +86,8 @@ export function OneOneView(props: {
   setupMissing: boolean;
   numbers: OneOneNumbers | null;
   runs: OneOneRun[];
+  /** Admins only: who gets new automatic bookings. */
+  autoBook: AutoBookHost[] | null;
   status: { bookingOn: boolean; whatsappOn: boolean; dayScheduleKey: boolean; sheetUrl: boolean; serviceKey: boolean };
 }) {
   const { sessions, interviewers, viewer, filter, myInterviewer } = props;
@@ -214,6 +225,8 @@ export function OneOneView(props: {
         </p>
       )}
 
+      {viewer.isAdmin && props.autoBook && tab === "sessions" && <AutoBookPanel hosts={props.autoBook} />}
+
       {tab === "numbers" && props.numbers ? (
         <Numbers numbers={props.numbers} interviewers={interviewers} />
       ) : (
@@ -263,6 +276,47 @@ export function OneOneView(props: {
 
       <CandidateDrawer candidateId={drawerId} onClose={() => setDrawerId(null)} stages={props.stages} interviewers={interviewers} viewer={viewer} onChanged={() => router.refresh()} />
     </div>
+  );
+}
+
+/** Admins: who gets new automatic 1:1s. Anyone not ticked (e.g. a new interviewer) gets none. */
+function AutoBookPanel({ hosts }: { hosts: AutoBookHost[] }) {
+  const router = useRouter();
+  const [pending, start] = useTransition();
+  const [busy, setBusy] = useState<number | null>(null);
+  async function toggle(h: AutoBookHost) {
+    setBusy(h.id);
+    const r = await setAutoBook({ id: h.id, on: !h.auto_book });
+    setBusy(null);
+    if (!r.ok) return toast.error("Not changed", { description: r.error });
+    toast.success(h.auto_book ? `${r.name} won't get new automatic 1:1s` : `${r.name} now gets automatic 1:1s`);
+    start(() => router.refresh());
+  }
+  const on = hosts.filter((h) => h.auto_book);
+  return (
+    <section className="glass flex flex-wrap items-center gap-x-3 gap-y-2 rounded-3xl px-4 py-3 text-sm sm:px-5">
+      <span className="font-medium">New 1:1s are booked with</span>
+      {hosts.map((h) => (
+        <button
+          key={h.id}
+          type="button"
+          disabled={busy !== null || pending}
+          onClick={() => toggle(h)}
+          aria-pressed={h.auto_book}
+          title={h.auto_book ? `Click to stop automatic 1:1s for ${h.name}` : h.dayschedule_user_id ? `Click to give ${h.name} automatic 1:1s` : `${h.name} has no Day.Schedule host id yet (Settings → 1:1)`}
+          className={cn(
+            "inline-flex items-center gap-1.5 rounded-full border px-3 py-1 text-xs font-medium transition-colors",
+            h.auto_book ? "border-primary/30 bg-primary text-white" : "border-black/10 bg-white/60 text-muted-foreground hover:bg-white",
+          )}
+        >
+          {busy === h.id ? <Loader2 className="size-3 animate-spin" /> : h.auto_book ? <Check className="size-3" /> : <span className="size-3 rounded-full border border-current" />}
+          {h.name}
+        </button>
+      ))}
+      <span className="text-xs text-muted-foreground">
+        {on.length ? "Only these get new bookings; anyone added later stays off until you switch them on." : "Nobody: automatic booking is paused."}
+      </span>
+    </section>
   );
 }
 

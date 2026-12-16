@@ -13,7 +13,7 @@ import { Input } from "@/components/ui/input";
 export interface OneOneSettingsData {
   settings: OneOneSettings;
   ready: boolean; // 0020_one_one.sql has run
-  hosts: { id: number; name: string; is_active: boolean; dayschedule_user_id: number | null; profile_id: string | null }[];
+  hosts: { id: number; name: string; is_active: boolean; dayschedule_user_id: number | null; profile_id: string | null; auto_book: boolean }[];
   team: { id: string; full_name: string }[];
   env: { dayschedule: boolean; aisensy: boolean; service: boolean; secret: boolean; sheetUrl: boolean };
   syncUrl: string;
@@ -81,7 +81,7 @@ export function OneOneSettingsPanel({ data }: { data: OneOneSettingsData }) {
   }
   async function saveH() {
     setSaving(true);
-    const r = await saveHosts(hosts.map((h) => ({ id: h.id, dayschedule_user_id: h.dayschedule_user_id, profile_id: h.profile_id })));
+    const r = await saveHosts(hosts.map((h) => ({ id: h.id, dayschedule_user_id: h.dayschedule_user_id, profile_id: h.profile_id, auto_book: h.auto_book })));
     setSaving(false);
     if (!r.ok) return toast.error("Not saved", { description: r.error });
     toast.success("Interviewers saved");
@@ -239,12 +239,13 @@ export function OneOneSettingsPanel({ data }: { data: OneOneSettingsData }) {
 
       <Panel
         title="Interviewers on Day.Schedule"
-        description="Which Day.Schedule host each interviewer is (only these hosts get automatic bookings), and which login sees their sessions on the 1:1 Aligned tab. Interviewer-only logins always see their own."
+        description="Who gets new automatic 1:1s (only the ones ticked; anyone added later starts unticked), which Day.Schedule host each interviewer is, and which login sees their sessions on the 1:1 Aligned tab. Interviewer-only logins always see their own. Sessions someone books by hand on Day.Schedule are still linked, whoever the host is."
       >
         <table className="w-full text-sm">
           <thead className="text-left text-xs text-muted-foreground">
             <tr>
               <th className="pb-2 font-medium">Interviewer</th>
+              <th className="pb-2 font-medium">Gets new 1:1s</th>
               <th className="pb-2 font-medium">Day.Schedule host id</th>
               <th className="pb-2 font-medium">Login</th>
             </tr>
@@ -255,6 +256,16 @@ export function OneOneSettingsPanel({ data }: { data: OneOneSettingsData }) {
                 <td className="py-2">
                   {h.name}
                   {!h.is_active && <span className="text-xs text-muted-foreground"> (removed)</span>}
+                </td>
+                <td className="py-2">
+                  <input
+                    type="checkbox"
+                    aria-label={`Automatic 1:1s for ${h.name}`}
+                    className="size-4 accent-primary"
+                    checked={h.auto_book}
+                    disabled={!h.is_active}
+                    onChange={(e) => setHosts((l) => l.map((x, j) => (j === i ? { ...x, auto_book: e.target.checked } : x)))}
+                  />
                 </td>
                 <td className="py-2">
                   <Input

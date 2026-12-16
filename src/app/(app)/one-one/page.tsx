@@ -1,7 +1,7 @@
 import { createClient, getCurrentProfile, toViewer } from "@/lib/supabase/server";
 import type { Interviewer, Stage } from "@/lib/candidates/types";
 import { PageHeader } from "@/components/page-header";
-import { OneOneView, type OneOneSession, type OneOneNumbers, type OneOneRun } from "@/components/oneone/oneone-view";
+import { OneOneView, type AutoBookHost, type OneOneSession, type OneOneNumbers, type OneOneRun } from "@/components/oneone/oneone-view";
 import { readOneOne } from "@/lib/oneone/settings";
 import { dayScheduleKeySet } from "@/lib/oneone/dayschedule";
 import { sheetUrlSet } from "@/lib/oneone/sheet";
@@ -52,13 +52,16 @@ export default async function OneOnePage({ searchParams }: { searchParams: Promi
 
   let numbers: OneOneNumbers | null = null;
   let runs: OneOneRun[] = [];
+  let autoBook: AutoBookHost[] | null = null;
   if (viewer.isAdmin && !setupMissing) {
-    const [n, r] = await Promise.all([
+    const [n, r, h] = await Promise.all([
       supabase.rpc("one_one_numbers", { p_from: null, p_to: null }),
       supabase.from("one_one_runs").select("id, started_at, finished_at, trigger, summary").order("started_at", { ascending: false }).limit(8),
+      supabase.from("interviewers").select("id, name, color, is_active, dayschedule_user_id, auto_book").order("name"),
     ]);
     numbers = (n.data as OneOneNumbers | null) ?? null;
     runs = (r.data ?? []) as OneOneRun[];
+    autoBook = ((h.data ?? []) as AutoBookHost[]).filter((x) => x.is_active || x.auto_book);
   } else if (!viewer.interviewerOnly && !setupMissing) {
     const r = await supabase.from("one_one_runs").select("id, started_at, finished_at, trigger, summary").order("started_at", { ascending: false }).limit(1);
     runs = (r.data ?? []) as OneOneRun[];
@@ -81,6 +84,7 @@ export default async function OneOnePage({ searchParams }: { searchParams: Promi
         setupMissing={setupMissing}
         numbers={numbers}
         runs={runs}
+        autoBook={autoBook}
         status={{
           bookingOn: s.bookingOn,
           whatsappOn: s.whatsappOn,
