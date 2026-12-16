@@ -11,7 +11,7 @@ import "server-only";
 import { createClient, type SupabaseClient } from "@supabase/supabase-js";
 import type { Role } from "@/lib/naukri/types";
 import { normaliseName } from "@/lib/naukri/clean";
-import { parseTestFile, planNewPeople, planTestResults, type FoundCandidate } from "@/lib/test-results/parse";
+import { countTestRows, parseTestFile, planNewPeople, planTestResults, type FoundCandidate } from "@/lib/test-results/parse";
 import { applyTestResults, findByNames, findByPhones, loadTestSettings } from "@/lib/test-results/apply";
 import { aiSensyKeySet, sendAiSensy } from "@/lib/whatsapp/aisensy";
 import { createBooking, dayScheduleKeySet, findBookingsByEmail, getAvailability, getBooking, hostOf, isOneOneBooking } from "./dayschedule";
@@ -316,6 +316,14 @@ export async function runSync(db: SupabaseClient, values: unknown[][] | null, tr
       for (const role of ROLES) {
         const file = parseTestFile(split.byRole[role]);
         if (!file.rows.length) continue;
+        // The Test tab's numbers, refreshed on every run (table from 0021_test_snapshot.sql; skipped if not run yet).
+        await db.from("test_snapshots").upsert({
+          role,
+          taken_at: new Date().toISOString(),
+          source: "Google Sheet",
+          counts: countTestRows(file.everyone),
+          people: file.everyone.map((r) => ({ n: r.name, p: r.phone, s: r.testStatus, a: r.attempted, pc: r.percentage, at: r.submittedAt })),
+        }, { onConflict: "role" });
         const r: { moved: number; added: number; error?: string } = { moved: 0, added: 0 };
         try {
           const phones = file.rows.map((x) => x.phone);

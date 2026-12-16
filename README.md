@@ -44,7 +44,7 @@ The internal recruitment panel of **HTLB Systems** for hiring **Zonal Business M
    - **Region:** **South Asia (Mumbai)**.
 3. Click **Create new project** and wait 1–2 minutes.
 
-### 1.2 Create the database (20 SQL files, in order)
+### 1.2 Create the database (21 SQL files, in order)
 The files are in `supabase/migrations/`. For **each file, in this order**:
 1. Open **SQL Editor → New query**.
 2. Open the file in Notepad or TextEdit, select all, copy, and paste it into the editor.
@@ -72,8 +72,9 @@ The files are in `supabase/migrations/`. For **each file, in this order**:
 | 18 | `0018_test_progress.sql` | Test Not Started / Test In Progress stages, test results on candidates (Test tab) |
 | 19 | `0019_email_types.sql` | Assessment email (HR account) next to the welcome email; Settings → Email content (admins) |
 | 20 | `0020_one_one.sql` | Automatic 1:1s: sessions, the **1:1 Aligned** tab, stages Selected / Rejected / No-show, numbers per interviewer |
+| 21 | `0021_test_snapshot.sql` | The **Test** tab follows the portal's sheet (refreshed every 2 hours) |
 
-> Supabase may warn about **"destructive operations"** on files 2, 4, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19 and 20. That's expected: they replace a helper column or function with a newer version. **Run query** is safe, and no candidate data is removed.
+> Supabase may warn about **"destructive operations"** on files 2, 4, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20 and 21. That's expected: they replace a helper column or function with a newer version. **Run query** is safe, and no candidate data is removed.
 >
 > Run each file **once**. Running one twice can give "already exists" errors, which are harmless.
 
@@ -149,7 +150,8 @@ Whenever you receive a new version:
 ### Rose: automatic 1:1s and the 1:1 Aligned tab (run 0020)
 1. Run **`0020_one_one.sql`** in the SQL Editor. It adds the stages **Selected** (after 1:1 Aligned, if you don't have it), **Rejected** and **No-show** (at the end). Nobody changes stage.
 2. Merge the change on GitHub.
-3. Set it up once: see [Automatic 1:1s](#automatic-11s) below. Nothing is booked or sent until you switch it on in **Settings → 1:1**.
+3. Run **`0021_test_snapshot.sql`** too: the **Test** tab then shows the sheet's numbers from every sync.
+4. Set it up once: see [Automatic 1:1s](#automatic-11s) below. Nothing is booked or sent until you switch it on in **Settings → 1:1**.
 
 ### Orchid: test progress and the Test tab (run 0018)
 1. Run **`0018_test_progress.sql`** in the SQL Editor. It adds the stages **Test Not Started** and **Test In Progress** right after Shortlisted (the other stages move down two places; nobody changes stage).

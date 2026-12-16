@@ -11,7 +11,7 @@ import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@
 import { cn } from "@/lib/utils";
 
 export interface TestSnapshot {
-  uploadId: string;
+  uploadId: string | null; // null = from the portal's sheet (2-hourly sync)
   uploadedAt: string;
   fileName: string;
   counts: { total: number; submitted: number; passed: number; in_progress: number; not_started: number } | null;
@@ -66,8 +66,16 @@ export function TestView({ snapshots, stageCounts }: { snapshots: Record<Role, T
         </div>
         {snap && (
           <span className="text-xs text-muted-foreground">
-            From <b className="text-foreground">{snap.fileName}</b>, uploaded {formatDateTime(snap.uploadedAt)} ·{" "}
-            <Link className="underline" href={`/uploads/${snap.uploadId}`}>details</Link>
+            {snap.uploadId ? (
+              <>
+                From <b className="text-foreground">{snap.fileName}</b>, uploaded {formatDateTime(snap.uploadedAt)} ·{" "}
+                <Link className="underline" href={`/uploads/${snap.uploadId}`}>details</Link>
+              </>
+            ) : (
+              <>
+                From the <b className="text-foreground">portal&apos;s sheet</b>, synced {formatDateTime(snap.uploadedAt)} (every 2 hours)
+              </>
+            )}
           </span>
         )}
         <Button asChild size="sm" variant="outline" className="ml-auto">

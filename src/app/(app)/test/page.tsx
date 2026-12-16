@@ -12,7 +12,7 @@ export default async function TestPage() {
   await requireFullMember();
   const supabase = await createClient();
 
-  const [latest, stages, settings] = await Promise.all([
+  const [latest, stages, settings, live] = await Promise.all([
     Promise.all(
       ROLES.map((role) =>
         supabase
@@ -28,6 +28,8 @@ export default async function TestPage() {
     ),
     supabase.from("stages").select("id, name, position").order("position"),
     supabase.from("app_settings").select("key, value").in("key", ["test_cleared_stage_id", "test_in_progress_stage_id", "test_not_started_stage_id"]),
+    // The portal's sheet, refreshed by the 2-hourly sync (0021_test_snapshot.sql; empty before it's run).
+    supabase.from("test_snapshots").select("role, taken_at, source, counts, people"),
   ]);
 
   const setting = (k: string) => Number(settings.data?.find((x) => x.key === k)?.value);
@@ -60,6 +62,11 @@ export default async function TestPage() {
             people: (u.summary.test_people as TestSnapshot["people"]) ?? [],
           }
         : null;
+      // Whichever is newer: the sheet sync or the last uploaded file.
+      const sheet = (live.data ?? []).find((x) => x.role === role) as { taken_at: string; counts: TestSnapshot["counts"]; people: TestSnapshot["people"] } | undefined;
+      if (sheet && (!snap || Date.parse(sheet.taken_at) > Date.parse(snap.uploadedAt))) {
+        return [role, { uploadId: null, uploadedAt: sheet.taken_at, fileName: "Google Sheet", counts: sheet.counts, people: sheet.people ?? [] } satisfies TestSnapshot];
+      }
       return [role, snap];
     }),
   ) as Record<(typeof ROLES)[number], TestSnapshot | null>;
@@ -68,7 +75,7 @@ export default async function TestPage() {
     <>
       <PageHeader
         title="Test"
-        description="The assessment: how many submitted, are in progress or haven't started, from the latest test file of each test (Upload History → Upload test results)."
+        description="The assessment: how many submitted, are in progress or haven't started. Updated from the portal's sheet every 2 hours (or from a test file you upload, if newer)."
       />
       <TestView snapshots={snapshots} stageCounts={stageCounts} />
     </>
