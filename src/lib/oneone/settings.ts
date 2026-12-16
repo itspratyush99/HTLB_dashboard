@@ -1,0 +1,96 @@
+/**
+ * Settings → 1:1 (release "Rose"). Saved in app_settings under the key "oneone".
+ * Everything has a safe default: nothing is booked or sent until the switches are turned on.
+ */
+import type { Role } from "@/lib/naukri/types";
+
+export interface OneOneCampaign {
+  /** The AI Sensy API campaign name ("" = no WhatsApp for this role). */
+  campaign: string;
+  /**
+   * Template variables, in order. Placeholders: {first_name} {name} {date} {time} {day} {link}
+   * {interviewer} {role}.
+   */
+  params: string[];
+}
+
+export interface OneOneSettings {
+  /** Book 1:1s automatically. */
+  bookingOn: boolean;
+  /** Send the "your 1:1 is aligned" WhatsApp. */
+  whatsappOn: boolean;
+  /** Lowest test percentage that gets a 1:1. */
+  minPercent: number;
+  /** Only people who submitted the test after this moment (ISO, IST offset). Older ones are left alone. */
+  since: string;
+  /** Day.Schedule event per role. */
+  resources: Record<Role, number>;
+  /** Earliest a session may start after booking, in minutes. */
+  leadMinutes: number;
+  /** WhatsApps go out between these hours (IST); outside them they wait for the morning. */
+  sendFromHour: number;
+  sendToHour: number;
+  /** At most this many bookings per sync call (the Apps Script calls again until all are done). */
+  maxPerRun: number;
+  campaigns: Record<Role, OneOneCampaign>;
+}
+
+/** The last person booked before the automation was built submitted on 14 Dec 2026, 12:06 am IST. */
+export const DEFAULT_SINCE = "2026-12-14T00:06:00+05:30";
+
+export const DEFAULT_PARAMS = ["{first_name}", "{date}", "{time}", "{link}"];
+
+export const DEFAULT_ONEONE: OneOneSettings = {
+  bookingOn: false,
+  whatsappOn: false,
+  minPercent: 50,
+  since: DEFAULT_SINCE,
+  resources: { HOS: 57893, ZBM: 58097 },
+  leadMinutes: 60,
+  sendFromHour: 9,
+  sendToHour: 21,
+  maxPerRun: 12,
+  campaigns: {
+    HOS: { campaign: "", params: DEFAULT_PARAMS },
+    ZBM: { campaign: "", params: DEFAULT_PARAMS },
+  },
+};
+
+const num = (v: unknown, d: number, min: number, max: number) => {
+  const n = typeof v === "number" ? v : typeof v === "string" && v.trim() ? Number(v) : NaN;
+  return Number.isFinite(n) ? Math.min(max, Math.max(min, n)) : d;
+};
+
+function readCampaign(v: unknown): OneOneCampaign {
+  const o = (v && typeof v === "object" ? v : {}) as Record<string, unknown>;
+  const params = Array.isArray(o.params) ? o.params.map((p) => String(p ?? "").slice(0, 200)).slice(0, 10) : DEFAULT_PARAMS;
+  return { campaign: typeof o.campaign === "string" ? o.campaign.trim().slice(0, 120) : "", params };
+}
+
+/** Reads the saved value (any shape) into complete settings. */
+export function readOneOne(value: unknown): OneOneSettings {
+  const o = (value && typeof value === "object" ? value : {}) as Record<string, unknown>;
+  const res = (o.resources && typeof o.resources === "object" ? o.resources : {}) as Record<string, unknown>;
+  const camps = (o.campaigns && typeof o.campaigns === "object" ? o.campaigns : {}) as Record<string, unknown>;
+  const since = typeof o.since === "string" && !Number.isNaN(Date.parse(o.since)) ? o.since : DEFAULT_SINCE;
+  const from = num(o.sendFromHour, DEFAULT_ONEONE.sendFromHour, 0, 23);
+  const to = num(o.sendToHour, DEFAULT_ONEONE.sendToHour, 1, 24);
+  return {
+    bookingOn: o.bookingOn === true,
+    whatsappOn: o.whatsappOn === true,
+    minPercent: num(o.minPercent, DEFAULT_ONEONE.minPercent, 0, 100),
+    since,
+    resources: {
+      HOS: Math.round(num(res.HOS, DEFAULT_ONEONE.resources.HOS, 1, 1e12)),
+      ZBM: Math.round(num(res.ZBM, DEFAULT_ONEONE.resources.ZBM, 1, 1e12)),
+    },
+    leadMinutes: Math.round(num(o.leadMinutes, DEFAULT_ONEONE.leadMinutes, 0, 24 * 60)),
+    sendFromHour: from,
+    sendToHour: to > from ? to : DEFAULT_ONEONE.sendToHour,
+    maxPerRun: Math.round(num(o.maxPerRun, DEFAULT_ONEONE.maxPerRun, 1, 40)),
+    campaigns: {
+      HOS: camps.HOS ? readCampaign(camps.HOS) : DEFAULT_ONEONE.campaigns.HOS,
+      ZBM: camps.ZBM ? readCampaign(camps.ZBM) : DEFAULT_ONEONE.campaigns.ZBM,
+    },
+  };
+}

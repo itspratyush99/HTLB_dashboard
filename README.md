@@ -44,7 +44,7 @@ The internal recruitment panel of **HTLB Systems** for hiring **Zonal Business M
    - **Region:** **South Asia (Mumbai)**.
 3. Click **Create new project** and wait 1–2 minutes.
 
-### 1.2 Create the database (19 SQL files, in order)
+### 1.2 Create the database (20 SQL files, in order)
 The files are in `supabase/migrations/`. For **each file, in this order**:
 1. Open **SQL Editor → New query**.
 2. Open the file in Notepad or TextEdit, select all, copy, and paste it into the editor.
@@ -71,8 +71,9 @@ The files are in `supabase/migrations/`. For **each file, in this order**:
 | 17 | `0017_whatsapp.sql` | WhatsApp sends through AI Sensy, delivered / read / replies |
 | 18 | `0018_test_progress.sql` | Test Not Started / Test In Progress stages, test results on candidates (Test tab) |
 | 19 | `0019_email_types.sql` | Assessment email (HR account) next to the welcome email; Settings → Email content (admins) |
+| 20 | `0020_one_one.sql` | Automatic 1:1s: sessions, the **1:1 Aligned** tab, stages Selected / Rejected / No-show, numbers per interviewer |
 
-> Supabase may warn about **"destructive operations"** on files 2, 4, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18 and 19. That's expected: they replace a helper column or function with a newer version. **Run query** is safe, and no candidate data is removed.
+> Supabase may warn about **"destructive operations"** on files 2, 4, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19 and 20. That's expected: they replace a helper column or function with a newer version. **Run query** is safe, and no candidate data is removed.
 >
 > Run each file **once**. Running one twice can give "already exists" errors, which are harmless.
 
@@ -144,6 +145,11 @@ Whenever you receive a new version:
 1. **SQL first.** If the new version has a new file in `supabase/migrations/`, run **only that new file** in Supabase → SQL Editor.
 2. In GitHub, click **Add file → Upload files**. Drag in everything inside the new folder (same exclusions as above), then click **Commit changes**.
 3. Vercel redeploys automatically within about 2 minutes. Watch **Deployments** until it says **Ready**.
+
+### Rose: automatic 1:1s and the 1:1 Aligned tab (run 0020)
+1. Run **`0020_one_one.sql`** in the SQL Editor. It adds the stages **Selected** (after 1:1 Aligned, if you don't have it), **Rejected** and **No-show** (at the end). Nobody changes stage.
+2. Merge the change on GitHub.
+3. Set it up once: see [Automatic 1:1s](#automatic-11s) below. Nothing is booked or sent until you switch it on in **Settings → 1:1**.
 
 ### Orchid: test progress and the Test tab (run 0018)
 1. Run **`0018_test_progress.sql`** in the SQL Editor. It adds the stages **Test Not Started** and **Test In Progress** right after Shortlisted (the other stages move down two places; nobody changes stage).
@@ -266,6 +272,9 @@ If you only change an environment variable, redeploy from **Vercel → Deploymen
 | `SUPABASE_SERVICE_ROLE_KEY` | Recommended | service_role / secret key | **Settings → Team users**: adding people and resetting passwords. Used only on the server, and only for admins. |
 | `AISENSY_API_KEY` | For WhatsApp | AI Sensy → Developer Hub → **API Campaign Key** | **Secret.** Sending campaigns from **Send on WhatsApp**. See [WhatsApp setup](#whatsapp-setup-ai-sensy). |
 | `AISENSY_WEBHOOK_SECRET` | For WhatsApp | Long random text, also typed in AI Sensy's webhook | **Secret.** Proves that delivered / read / reply notifications come from AI Sensy. Also needs `SUPABASE_SERVICE_ROLE_KEY`. |
+| `DAYSCHEDULE_API_KEY` | For automatic 1:1s | Day.Schedule → **Settings → API keys** | **Secret.** Booking 1:1s. See [Automatic 1:1s](#automatic-11s). |
+| `ONEONE_SYNC_SECRET` | For automatic 1:1s | Long random text (`openssl rand -hex 24`), also saved in the sheet's Apps Script | **Secret.** Proves the 2-hourly sync comes from your Apps Script. Also needs `SUPABASE_SERVICE_ROLE_KEY`. |
+| `ONEONE_SHEET_URL` | Optional | The sheet Apps Script's web app URL (ends in `/exec`) | The **Sync now** button on the 1:1 Aligned tab reads the sheet through it. |
 | `MAIL_APPS_SCRIPT_URL` | For Mail | Apps Script web app URL (ends in `/exec`) | Sending welcome emails. See [Mail setup](#mail-setup). |
 | `MAIL_APPS_SCRIPT_SECRET` | For Mail | Long random text, also saved in the script | **Secret.** Proves to the script that the request comes from this panel. |
 | `EMAIL_ASSET_BASE_URL` | Recommended | `https://htlbsystems.com/email/` | Where email apps load the 5 email pictures (hosted on the company website). Defaults to this dashboard's own `/email/` folder on Vercel. |
@@ -294,6 +303,23 @@ For running on your own computer, copy `.env.example` to `.env.local` and fill i
 **Daily use.** In Shortlisted, click a tag button (e.g. 48h), select all, **Send on WhatsApp**. The linked campaign is picked automatically; after sending, everyone AI Sensy accepted moves to the next tag. Anyone not accepted stays, with the reason, and can be retried. People without a valid mobile are skipped, as in the export.
 
 **Statuses.** The **WhatsApp** page lists every message with **Sent / Delivered / Read / Replied / Failed** and the reply text, with a **Replied** filter. The same shows on each candidate and in the Activity Log. Admins can see the raw notifications in **Settings → WhatsApp → Latest notifications** to check the webhook works. AI Sensy calls its webhooks "beta"; if statuses stop arriving, check there first.
+
+### Automatic 1:1s
+
+Every 2 hours, day and night (no laptop needed), a small Google Apps Script sends the portal's assessment sheet to the tracker. The tracker then:
+1. **Updates test results** like the Test upload (Submitted → Test Cleared, In progress / Not started → their stages). People not in the tracker are **added** (never without a valid mobile). Rows marked *Deleted* are ignored.
+2. **Books a 1:1** for everyone who **submitted after the cut-off** (Settings → 1:1; first set to 14 Dec 2026, 12:06 am, just after the last person booked by hand) with **50% or more** and an **email**: the next free slot on the role's Day.Schedule event, shared in turn between the interviewers switched on for automatic 1:1s (to start with only **Parul and Pratyush**; Umer and anyone added later get none until an admin switches them on, on the 1:1 Aligned tab or in Settings → 1:1). Day.Schedule emails them the invite immediately. They move to **1:1 Aligned** with that interviewer. Before booking, it checks Day.Schedule for a session already booked for that email and links it instead. People without an email are not booked; they're listed in the sync report on the 1:1 Aligned tab.
+3. **Sends the WhatsApp** ("your 1:1 is aligned", with date, time and Zoom link) between 9 am and 9 pm IST. Bookings made at night get it after 9 am. Messages wait (nothing is lost) while the WhatsApp is switched off or the template isn't set; switching it on sends them all in one go.
+
+**Set up once** (keys only ever go into Vercel or the script's properties, never into chat or code):
+1. Day.Schedule → **Settings → API keys** → create one. Vercel → Environment Variables: `DAYSCHEDULE_API_KEY`.
+2. Make a long random text (`openssl rand -hex 24`). Vercel: `ONEONE_SYNC_SECRET`. Check `SUPABASE_SERVICE_ROLE_KEY` is there too. **Redeploy.**
+3. AI Sensy: one **API campaign** per role with your approved "1:1 aligned" template, **Set live**.
+4. **The script.** Signed in as a Google account that can open the assessment sheet, go to [script.google.com](https://script.google.com) → **New project**, paste `apps-script/OneOneSync.gs`. **Project Settings → Script properties**: `SHARED_SECRET` = the same text as `ONEONE_SYNC_SECRET`, `TRACKER_URL` = `https://htlb-dashboard.vercel.app` (optional: `SHEET_ID`, `SHEET_NAME`). Choose **installTrigger** and click **Run** (allow the permissions). Then **Deploy → New deployment → Web app**, Execute as **Me**, access **Anyone**, and put the URL in Vercel as `ONEONE_SHEET_URL` (for the Sync now button; redeploy).
+5. **Settings → 1:1** (admins): type each role's AI Sensy campaign and what fills each `{{1}}`, `{{2}}`… (first name, date, time, Zoom link…), **Send test** to your number, check the Day.Schedule host id and login of each interviewer, then tick **Book 1:1s automatically** and **Send the WhatsApp** and save.
+6. In the script, choose **syncNow** → **Run** once to start straight away (or **Sync now** on the 1:1 Aligned tab).
+
+**1:1 Aligned tab.** Everyone sees *their own* sessions by day: time, name, role, test %, mobile and **Join Zoom**. Interviewer logins only ever see theirs; team members can switch to another interviewer or **Everyone** (the login linked to each interviewer is set in Settings → 1:1). **Selected / Rejected / No-show** move the candidate to that stage with the interviewer's name kept (Undo is next to it). **Rebook** on a no-show takes the next free slot and sends the WhatsApp again. Earlier sessions with no button pressed stay at the top under *Waiting for an outcome*. Admins also get **Numbers**: sessions taken, selected, rejected, no-shows, LOI sent and LOI received per interviewer, and sessions per week. The LOI Sent upload works as before and keeps the interviewer.
 
 ### Mail setup
 

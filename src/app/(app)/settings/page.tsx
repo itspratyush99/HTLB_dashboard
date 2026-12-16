@@ -5,6 +5,9 @@ import { readShortlistRules } from "@/lib/naukri/shortlist";
 import { readEmailSettings } from "@/lib/mail/assessment";
 import { aiSensyKeySet } from "@/lib/whatsapp/aisensy";
 import { CAMPAIGNS_KEY, readCampaigns } from "@/lib/whatsapp/campaigns";
+import { readOneOne } from "@/lib/oneone/settings";
+import { dayScheduleKeySet } from "@/lib/oneone/dayschedule";
+import { sheetUrlSet } from "@/lib/oneone/sheet";
 
 export const metadata = { title: "Settings" };
 export const dynamic = "force-dynamic";
@@ -45,6 +48,10 @@ export default async function SettingsPage({ searchParams }: { searchParams: Pro
     }),
   );
 
+  // Settings → 1:1 (admins): interviewers with their Day.Schedule host, once 0020_one_one.sql has run.
+  const hosts = me?.is_admin ? await supabase.from("interviewers").select("id, name, is_active, dayschedule_user_id, profile_id, auto_book").order("name") : null;
+  const host = process.env.VERCEL_PROJECT_PRODUCTION_URL?.trim() || "htlb-dashboard.vercel.app";
+
   const setting = (key: string, fallback: number) => Number(settings.data?.find((s) => s.key === key)?.value ?? fallback);
 
   const data: SettingsData = {
@@ -72,6 +79,22 @@ export default async function SettingsPage({ searchParams }: { searchParams: Pro
       serviceKeySet: Boolean(process.env.SUPABASE_SERVICE_ROLE_KEY?.trim()),
       webhookUrl: `https://${process.env.VERCEL_PROJECT_PRODUCTION_URL?.trim() || "htlb-dashboard.vercel.app"}/api/aisensy/webhook`,
     },
+    oneone: hosts
+      ? {
+          settings: readOneOne(settings.data?.find((s) => s.key === "oneone")?.value),
+          ready: !hosts.error && !!settings.data?.some((s) => s.key === "oneone"),
+          hosts: (hosts.data ?? []) as NonNullable<SettingsData["oneone"]>["hosts"],
+          team: ((team.data ?? []) as { id: string; full_name: string; is_active: boolean }[]).filter((p) => p.is_active).map((p) => ({ id: p.id, full_name: p.full_name })),
+          env: {
+            dayschedule: dayScheduleKeySet(),
+            aisensy: aiSensyKeySet(),
+            service: Boolean(process.env.SUPABASE_SERVICE_ROLE_KEY?.trim()),
+            secret: (process.env.ONEONE_SYNC_SECRET?.trim().length ?? 0) >= 24,
+            sheetUrl: sheetUrlSet(),
+          },
+          syncUrl: `https://${host}/api/oneone/sync`,
+        }
+      : null,
   };
 
   return (

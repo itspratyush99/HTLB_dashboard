@@ -1,0 +1,431 @@
+/**
+ * Automatic 1:1s (release "Rose"). Runs on the server with the Supabase service key, called every
+ * 2 hours by the Apps Script on the portal's sheet (or by "Sync now"):
+ *   1. Test results from the sheet → tracker (same rules as the Test-file upload; new people are added).
+ *   2. Everyone newly at or above the mark gets the next free Day.Schedule slot, and moves to
+ *      "1:1 Aligned" with that interviewer. Day.Schedule emails them the invite straight away.
+ *   3. The "your 1:1 is aligned" WhatsApp goes out between 9 am and 9 pm; at night it waits.
+ * Every step is safe to repeat: nobody is booked twice, nobody is messaged twice.
+ */
+import "server-only";
+import { createClient, type SupabaseClient } from "@supabase/supabase-js";
+import type { Role } from "@/lib/naukri/types";
+import { normaliseName } from "@/lib/naukri/clean";
+import { parseTestFile, planNewPeople, planTestResults, type FoundCandidate } from "@/lib/test-results/parse";
+import { applyTestResults, findByNames, findByPhones, loadTestSettings } from "@/lib/test-results/apply";
+import { aiSensyKeySet, sendAiSensy } from "@/lib/whatsapp/aisensy";
+import { createBooking, dayScheduleKeySet, findBookingsByEmail, getAvailability, getBooking, hostOf, isOneOneBooking } from "./dayschedule";
+import { canSendNow, istDate, pickSlot, planBookings, sessionParams, sheetToRoles, type Availability, type BookingPick, type ExistingSession } from "./plan";
+import { readOneOne, type OneOneSettings } from "./settings";
+
+const ROLES: Role[] = ["HOS", "ZBM"];
+
+export function serviceClient(): SupabaseClient | null {
+  const key = process.env.SUPABASE_SERVICE_ROLE_KEY?.trim();
+  if (!key) return null;
+  return createClient(process.env.NEXT_PUBLIC_SUPABASE_URL!, key, { auth: { persistSession: false, autoRefreshToken: false } });
+}
+
+export interface Interviewer {
+  id: number;
+  name: string;
+  dayschedule_user_id: number | null;
+  is_active: boolean;
+  auto_book: boolean;
+}
+
+export interface SyncContext {
+  db: SupabaseClient;
+  settings: OneOneSettings;
+  interviewers: Interviewer[];
+  alignedStageId: number | null;
+  /** Free slots per role, fetched once per run. */
+  availability: Partial<Record<Role, Availability>>;
+  taken: Set<string>;
+  load: Map<string, number>;
+  now: Date;
+}
+
+export interface SyncSummary {
+  ok: boolean;
+  more: boolean;
+  error?: string;
+  sheet?: { rows: number; deleted: number; noPosition: number };
+  tests?: Partial<Record<Role, { moved: number; added: number; error?: string }>>;
+  plan?: { toBook: number; noEmail: number; alreadyBooked: number; furtherAlong: number; belowMark: number; notInTracker: number };
+  noEmail?: { name: string; phone: string; role: Role; percentage: number | null }[];
+  booked: { name: string; role: Role; at: string; interviewer: string | null; linked?: boolean }[];
+  bookingErrors: { name: string; error: string }[];
+  bookingOff?: string;
+  /** People waiting because the role's Day.Schedule event has no free slot in the next 10 days. */
+  noSlot?: Partial<Record<Role, number>>;
+  whatsapp: { sent: number; failed: number; waiting: number; held?: string };
+}
+
+export async function loadContext(db: SupabaseClient, now = new Date()): Promise<SyncContext> {
+  const [settings, ivs, stage] = await Promise.all([
+    db.from("app_settings").select("value").eq("key", "oneone").maybeSingle(),
+    db.from("interviewers").select("id, name, dayschedule_user_id, is_active, auto_book").order("id"),
+    db.from("app_settings").select("value").eq("key", "oneone_aligned_stage_id").maybeSingle(),
+  ]);
+  if (ivs.error) throw new Error(`Couldn't read interviewers: ${ivs.error.message}. Has 0020_one_one.sql been run?`);
+  let aligned = Number(stage.data?.value) || null;
+  if (!aligned) {
+    const s = await db.from("stages").select("id").eq("name", "1:1 Aligned").order("position").limit(1).maybeSingle();
+    aligned = (s.data?.id as number | undefined) ?? null;
+  }
+  return {
+    db,
+    settings: readOneOne(settings.data?.value),
+    interviewers: (ivs.data ?? []) as Interviewer[],
+    alignedStageId: aligned,
+    availability: {},
+    taken: new Set(),
+    load: new Map(),
+    now,
+  };
+}
+
+/** Hosts that may get new bookings: active, linked to Day.Schedule, and switched on by an admin. */
+const hostIds = (ctx: SyncContext) => new Set(ctx.interviewers.filter((i) => i.is_active && i.auto_book && i.dayschedule_user_id).map((i) => Number(i.dayschedule_user_id)));
+const interviewerFor = (ctx: SyncContext, dsUser: number | null) => ctx.interviewers.find((i) => dsUser !== null && Number(i.dayschedule_user_id) === dsUser) ?? null;
+
+async function availabilityFor(ctx: SyncContext, role: Role): Promise<Availability> {
+  if (!ctx.availability[role]) {
+    const start = istDate(ctx.now);
+    const end = istDate(new Date(ctx.now.getTime() + 10 * 86_400_000));
+    ctx.availability[role] = await getAvailability(ctx.settings.resources[role], start, end);
+    // Existing sessions count towards each host's day, so the round robin stays even.
+    if (!ctx.load.size) {
+      const { data } = await ctx.db.from("one_one_sessions").select("start_at, dayschedule_user_id").gte("start_at", ctx.now.toISOString()).eq("canceled", false);
+      for (const s of data ?? []) {
+        const k = `${istDate(new Date(s.start_at as string))}|${s.dayschedule_user_id}`;
+        ctx.load.set(k, (ctx.load.get(k) ?? 0) + 1);
+      }
+    }
+  }
+  return ctx.availability[role]!;
+}
+
+export interface BookTarget {
+  candidateId: string;
+  role: Role;
+  name: string;
+  email: string;
+  phone: string;
+  percentage: number | null;
+  submittedAt: string | null;
+  rebookOf?: string | null;
+}
+
+/**
+ * Books one candidate: links a session someone already booked on Day.Schedule for this email, or takes
+ * the next free slot. Saves the session and moves the candidate to 1:1 Aligned with the interviewer.
+ */
+export async function bookOne(ctx: SyncContext, t: BookTarget): Promise<{ ok: true; at: Date; interviewer: string | null; linked: boolean } | { ok: false; error: string; noSlot?: boolean }> {
+  const resources = [ctx.settings.resources.HOS, ctx.settings.resources.ZBM];
+  let booking: { id: number; start: Date; end: Date | null; userId: number | null; joinUrl: string | null } | null = null;
+  let linked = false;
+
+  // 1. Already booked by hand (same email, upcoming, not canceled)? Use that one. Not for "Rebook".
+  if (!t.rebookOf) {
+    try {
+      const sinceDay = istDate(new Date(Date.parse(ctx.settings.since)));
+      const existing = (await findBookingsByEmail(t.email, sinceDay)).filter(
+        (b) => isOneOneBooking(b, resources) && !/cancel/i.test(b.status ?? "") && Date.parse(b.start_at) > ctx.now.getTime(),
+      );
+      const b = existing.sort((x, y) => Date.parse(x.start_at) - Date.parse(y.start_at))[0];
+      if (b) {
+        booking = { id: Number(b.booking_id), start: new Date(b.start_at), end: b.end_at ? new Date(b.end_at) : null, userId: hostOf(b), joinUrl: b.location?.join_url ?? null };
+        linked = true;
+      }
+    } catch {
+      /* the check is a safety net; booking goes ahead */
+    }
+  }
+
+  // 2. Otherwise the next free slot (two tries, in case someone took it a moment ago).
+  if (!booking) {
+    const avail = await availabilityFor(ctx, t.role);
+    const notBefore = new Date(ctx.now.getTime() + ctx.settings.leadMinutes * 60_000);
+    const hosts = hostIds(ctx);
+    if (!hosts.size) return { ok: false, error: "No interviewer is switched on for automatic 1:1s (admins: 1:1 Aligned tab or Settings → 1:1).", noSlot: true };
+    let lastError = "";
+    for (let attempt = 0; attempt < 2 && !booking; attempt++) {
+      const slot = pickSlot(avail, { notBefore, taken: ctx.taken, load: ctx.load, hosts });
+      if (!slot) {
+        if (!lastError) return { ok: false, error: "No free slot in the next 10 days.", noSlot: true };
+        break;
+      }
+      try {
+        const b = await createBooking({ resourceId: ctx.settings.resources[t.role], hostUserId: slot.userId, start: slot.time, name: t.name, email: t.email, phone: t.phone });
+        booking = {
+          id: Number(b.booking_id),
+          start: new Date(b.start_at ?? slot.start),
+          end: b.end_at ? new Date(b.end_at) : null,
+          userId: hostOf(b) ?? slot.userId,
+          joinUrl: b.location?.join_url ?? null,
+        };
+      } catch (e) {
+        lastError = e instanceof Error ? e.message : String(e);
+      }
+    }
+    if (!booking) return { ok: false, error: lastError };
+  }
+
+  // 3. Save it in the tracker.
+  const iv = interviewerFor(ctx, booking.userId);
+  const { error } = await ctx.db.from("one_one_sessions").insert({
+    candidate_id: t.candidateId,
+    role: t.role,
+    candidate_name: t.name,
+    email: t.email,
+    phone: t.phone,
+    interviewer_id: iv?.id ?? null,
+    dayschedule_booking_id: booking.id || null,
+    dayschedule_user_id: booking.userId,
+    start_at: booking.start.toISOString(),
+    end_at: booking.end?.toISOString() ?? null,
+    join_url: booking.joinUrl,
+    source: linked ? "linked" : t.rebookOf ? "rebook" : "auto",
+    rebook_of: t.rebookOf ?? null,
+    test_percentage: t.percentage,
+    test_submitted_at: t.submittedAt,
+    whatsapp_status: linked ? "skipped" : "waiting",
+  });
+  if (error) {
+    if (/duplicate key/i.test(error.message)) return { ok: false, error: `Day.Schedule booking #${booking.id} is already linked to another tracker record (same email?). Check it by hand.` };
+    return { ok: false, error: `Booked on Day.Schedule (#${booking.id}) but couldn't save it: ${error.message}. Check Day.Schedule before booking again.` };
+  }
+
+  if (ctx.alignedStageId && iv) {
+    await ctx.db.rpc("move_candidates", { p_ids: [t.candidateId], p_stage_id: ctx.alignedStageId, p_interviewer_id: iv.id });
+  }
+  const patch: Record<string, unknown> = { interview_at: booking.start.toISOString() };
+  const { data: cand } = await ctx.db.from("candidates").select("email").eq("id", t.candidateId).maybeSingle();
+  if (cand && !cand.email) Object.assign(patch, { email: t.email, email_norm: t.email.toLowerCase() });
+  await ctx.db.from("candidates").update(patch).eq("id", t.candidateId);
+
+  return { ok: true, at: booking.start, interviewer: iv?.name ?? null, linked };
+}
+
+/** Sends the waiting "1:1 aligned" WhatsApps (daytime only). */
+export async function sendWaiting(ctx: SyncContext, deadline: number): Promise<SyncSummary["whatsapp"]> {
+  const out: SyncSummary["whatsapp"] = { sent: 0, failed: 0, waiting: 0 };
+  const { db, settings } = ctx;
+  const { count } = await db.from("one_one_sessions").select("id", { count: "exact", head: true }).eq("whatsapp_status", "waiting").eq("canceled", false);
+  out.waiting = count ?? 0;
+  if (!out.waiting) return out;
+  if (!settings.whatsappOn) return { ...out, held: "WhatsApp is switched off in Settings → 1:1." };
+  if (!aiSensyKeySet()) return { ...out, held: "AISENSY_API_KEY is missing in Vercel." };
+  if (!canSendNow(ctx.now, settings)) return { ...out, held: `Outside sending hours: messages wait until ${settings.sendFromHour}:00 IST.` };
+
+  const { data } = await db
+    .from("one_one_sessions")
+    .select("id, candidate_id, role, candidate_name, phone, start_at, join_url, dayschedule_booking_id, interviewer_id, created_at")
+    .eq("whatsapp_status", "waiting")
+    .eq("canceled", false)
+    .order("start_at")
+    .limit(40);
+  const batch = crypto.randomUUID();
+  for (const s of data ?? []) {
+    if (Date.now() > deadline) break;
+    const start = new Date(s.start_at as string);
+    if (start.getTime() < ctx.now.getTime()) {
+      await db.from("one_one_sessions").update({ whatsapp_status: "skipped", whatsapp_error: "The session had already started.", updated_at: new Date().toISOString() }).eq("id", s.id);
+      out.waiting--;
+      continue;
+    }
+    const camp = settings.campaigns[s.role as Role];
+    if (!camp?.campaign) continue; // no template for this role yet: keep waiting
+    let link = (s.join_url as string | null) ?? null;
+    if (!link && s.dayschedule_booking_id) {
+      try {
+        link = (await getBooking(Number(s.dayschedule_booking_id))).location?.join_url ?? null;
+        if (link) await db.from("one_one_sessions").update({ join_url: link }).eq("id", s.id);
+      } catch {
+        /* try again next run */
+      }
+    }
+    const needsLink = camp.params.some((p) => p.includes("{link}"));
+    if (needsLink && !link) continue; // Zoom link not made yet (takes a few seconds): next run
+    const phone = String(s.phone ?? "").replace(/\D/g, "").slice(-10);
+    if (!/^[6-9]\d{9}$/.test(phone)) {
+      await db.from("one_one_sessions").update({ whatsapp_status: "failed", whatsapp_error: "No valid mobile." }).eq("id", s.id);
+      out.failed++;
+      out.waiting--;
+      continue;
+    }
+    const iv = ctx.interviewers.find((i) => i.id === s.interviewer_id)?.name ?? null;
+    const params = sessionParams(camp.params, { name: s.candidate_name as string, start, link, interviewer: iv, role: s.role as string });
+    const r = await sendAiSensy({ campaignName: camp.campaign, destination: `91${phone}`, userName: s.candidate_name as string, templateParams: params, source: "HTLB Tracker 1:1" });
+    const nowIso = new Date().toISOString();
+    await db
+      .from("one_one_sessions")
+      .update(r.ok ? { whatsapp_status: "sent", whatsapp_sent_at: nowIso, whatsapp_error: null, updated_at: nowIso } : { whatsapp_status: "failed", whatsapp_error: r.error, updated_at: nowIso })
+      .eq("id", s.id);
+    await db.from("whatsapp_messages").insert({
+      candidate_id: s.candidate_id,
+      candidate_name: s.candidate_name,
+      role: s.role,
+      destination: `91${phone}`,
+      campaign: camp.campaign,
+      campaign_label: "1:1 aligned",
+      template_params: params,
+      batch_id: batch,
+      status: r.ok ? "sent" : "failed",
+      error: r.ok ? null : r.error,
+      failed_at: r.ok ? null : nowIso,
+    });
+    if (r.ok) out.sent++;
+    else out.failed++;
+    out.waiting--;
+  }
+  return out;
+}
+
+/**
+ * One sync run. `values` = the sheet as a grid (first row = headers); without it only booking of
+ * already-picked people and WhatsApps happen. Stops after ~45 s and answers more: true.
+ */
+export async function runSync(db: SupabaseClient, values: unknown[][] | null, trigger: "schedule" | "button", now = new Date()): Promise<SyncSummary> {
+  const started = Date.now();
+  const deadline = started + 45_000;
+  const summary: SyncSummary = { ok: true, more: false, booked: [], bookingErrors: [], whatsapp: { sent: 0, failed: 0, waiting: 0 } };
+  const { data: run } = await db.from("one_one_runs").insert({ trigger }).select("id").single();
+
+  try {
+    const ctx = await loadContext(db, now);
+    const picks: (BookingPick & { role: Role })[] = [];
+
+    if (values) {
+      const split = sheetToRoles(values);
+      summary.sheet = { rows: Math.max(values.length - 1, 0), deleted: split.deleted, noPosition: split.noPosition };
+      summary.tests = {};
+      summary.plan = { toBook: 0, noEmail: 0, alreadyBooked: 0, furtherAlong: 0, belowMark: 0, notInTracker: 0 };
+      summary.noEmail = [];
+      const ts = await loadTestSettings(db);
+      const target = ts.stages.find((s) => s.id === ts.targetStageId);
+      if (!target) throw new Error("The test-cleared stage is missing (Settings → Stages).");
+      const progress = {
+        in_progress: ts.inProgress ? { id: ts.inProgress.id, name: ts.inProgress.name, position: ts.inProgress.position } : null,
+        not_started: ts.notStarted ? { id: ts.notStarted.id, name: ts.notStarted.name, position: ts.notStarted.position } : null,
+      };
+      const sessions = await db.from("one_one_sessions").select("candidate_id, canceled, email, phone");
+
+      for (const role of ROLES) {
+        const file = parseTestFile(split.byRole[role]);
+        if (!file.rows.length) continue;
+        const r: { moved: number; added: number; error?: string } = { moved: 0, added: 0 };
+        try {
+          const phones = file.rows.map((x) => x.phone);
+          const found = (await findByPhones(db, phones)).filter((c) => c.role === role);
+          const opts = { shortlistedStageId: ts.shortlistedStageId, targetStage: target, progressStages: progress, passMark: null };
+          const plan = planTestResults(file, found, opts);
+          const same = await findByNames(db, role, plan.notFound.map((x) => normaliseName(x.name ?? "")));
+          const people = planNewPeople(plan.notFound, same, false);
+          if (plan.toMove.length || people.toAdd.length) {
+            const res = await applyTestResults(db, {
+              fileName: `Google Sheet sync (${role})`,
+              fileSize: 0,
+              file,
+              plan,
+              targetStage: target,
+              progressStages: progress,
+              passMark: null,
+              testRole: role,
+              add: { role, people },
+            });
+            r.moved = res.moved;
+            r.added = res.added;
+          }
+          // Fresh look after the moves/adds, then who gets a 1:1.
+          const fresh: FoundCandidate[] = (await findByPhones(db, phones)).filter((c) => c.role === role);
+          const bp = planBookings({
+            rows: file.rows,
+            found: fresh,
+            role,
+            emails: split.emails,
+            sessions: (sessions.data ?? []) as ExistingSession[],
+            settings: ctx.settings,
+            clearedPosition: target.position,
+          });
+          picks.push(...bp.book.map((b) => ({ ...b, role })));
+          summary.plan.toBook += bp.book.length;
+          summary.plan.noEmail += bp.noEmail.length;
+          summary.plan.alreadyBooked += bp.alreadyBooked;
+          summary.plan.furtherAlong += bp.furtherAlong;
+          summary.plan.belowMark += bp.belowMark;
+          summary.plan.notInTracker += bp.notInTracker;
+          summary.noEmail.push(...bp.noEmail.map((x) => ({ ...x, role })));
+        } catch (e) {
+          r.error = e instanceof Error ? e.message : String(e);
+          summary.ok = false;
+        }
+        summary.tests[role] = r;
+      }
+    }
+
+    // Booking.
+    picks.sort((a, b) => a.submittedAt.getTime() - b.submittedAt.getTime());
+    if (!ctx.settings.bookingOn) summary.bookingOff = picks.length ? "Booking is switched off in Settings → 1:1." : undefined;
+    else if (!dayScheduleKeySet()) summary.bookingOff = "DAYSCHEDULE_API_KEY is missing in Vercel.";
+    else if (picks.length && !hostIds(ctx).size) summary.bookingOff = "No interviewer is switched on for automatic 1:1s (admins: 1:1 Aligned tab or Settings → 1:1).";
+    else {
+      let n = 0;
+      const full = new Set<Role>();
+      const done = new Set<string>(); // one session per person, even if they took both tests
+      for (const p of picks) {
+        if (done.has(p.email) || done.has(p.row.phone)) continue;
+        if (full.has(p.role)) {
+          summary.noSlot = { ...summary.noSlot, [p.role]: (summary.noSlot?.[p.role] ?? 0) + 1 };
+          continue;
+        }
+        if (n >= ctx.settings.maxPerRun || Date.now() > deadline) {
+          summary.more = true;
+          break;
+        }
+        n++;
+        const name = (p.row.name ?? p.candidate.name).replace(/\s+/g, " ").trim();
+        try {
+          const r = await bookOne(ctx, {
+            candidateId: p.candidate.id,
+            role: p.role,
+            name,
+            email: p.email,
+            phone: p.row.phone,
+            percentage: p.row.percentage,
+            submittedAt: p.row.submittedAt,
+          });
+          if (r.ok) {
+            summary.booked.push({ name, role: p.role, at: r.at.toISOString(), interviewer: r.interviewer, linked: r.linked || undefined });
+            done.add(p.email);
+            done.add(p.row.phone);
+          } else if (r.noSlot) {
+            full.add(p.role);
+            summary.noSlot = { ...summary.noSlot, [p.role]: (summary.noSlot?.[p.role] ?? 0) + 1 };
+          } else summary.bookingErrors.push({ name, error: r.error });
+        } catch (e) {
+          summary.bookingErrors.push({ name, error: e instanceof Error ? e.message : String(e) });
+        }
+      }
+    }
+
+    // WhatsApp.
+    summary.whatsapp = await sendWaiting(ctx, deadline + 8_000);
+    if (!summary.whatsapp.held && summary.whatsapp.waiting > 0 && Date.now() > deadline) summary.more = true;
+  } catch (e) {
+    summary.ok = false;
+    summary.error = e instanceof Error ? e.message : String(e);
+  }
+
+  if (run?.id) {
+    // Only the short lists are kept (no test file contents).
+    await db.from("one_one_runs").update({ finished_at: new Date().toISOString(), summary }).eq("id", run.id);
+    if (Math.random() < 0.05) {
+      const { data: old } = await db.from("one_one_runs").select("id").order("started_at", { ascending: false }).range(300, 300);
+      if (old?.[0]) await db.from("one_one_runs").delete().lte("id", old[0].id);
+    }
+  }
+  return summary;
+}

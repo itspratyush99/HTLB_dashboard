@@ -21,6 +21,7 @@ import { EmailContent } from "@/components/settings/email-content";
 import type { EmailSettings } from "@/lib/mail/assessment";
 import { DELHI_NCR_PLACES, type ShortlistRules } from "@/lib/naukri/shortlist";
 import { WhatsAppSettings, type WhatsAppSettingsData } from "./whatsapp-settings";
+import { OneOneSettingsPanel, type OneOneSettingsData } from "./oneone-settings";
 
 export interface SettingsData {
   me: { id: string; is_admin: boolean };
@@ -36,6 +37,7 @@ export interface SettingsData {
   mailStageId: number | null; // candidates in this stage appear on the Mail page
   shortlistRules: ShortlistRules;
   whatsapp: WhatsAppSettingsData;
+  oneone: OneOneSettingsData | null; // admins only
 }
 
 /** Colours offered for stages and interviewers (any other colour can be picked too). */
@@ -60,7 +62,7 @@ function useSave() {
   return { save, pending };
 }
 
-const TABS = ["stages", "shortlisting", "tags", "whatsapp", "interviewers", "keywords", "limits", "team", "email"];
+const TABS = ["stages", "shortlisting", "tags", "whatsapp", "interviewers", "keywords", "limits", "team", "email", "oneone"];
 
 export function SettingsView({ data, initialTab }: { data: SettingsData; initialTab?: string }) {
   return (
@@ -70,6 +72,7 @@ export function SettingsView({ data, initialTab }: { data: SettingsData; initial
         <TabsTrigger value="shortlisting">Shortlisting</TabsTrigger>
         <TabsTrigger value="tags">Shortlist tags</TabsTrigger>
         <TabsTrigger value="whatsapp">WhatsApp</TabsTrigger>
+        {data.oneone && <TabsTrigger value="oneone">1:1</TabsTrigger>}
         <TabsTrigger value="interviewers">Interviewers</TabsTrigger>
         <TabsTrigger value="keywords">Role keywords</TabsTrigger>
         <TabsTrigger value="limits">Bottleneck limits</TabsTrigger>
@@ -80,6 +83,7 @@ export function SettingsView({ data, initialTab }: { data: SettingsData; initial
       <TabsContent value="shortlisting"><Shortlisting data={data} /></TabsContent>
       <TabsContent value="tags"><ShortlistTags data={data} /></TabsContent>
       <TabsContent value="whatsapp"><WhatsAppSettings data={data.whatsapp} tagNames={data.tags.map((t) => t.name)} isAdmin={data.me.is_admin} /></TabsContent>
+      {data.oneone && <TabsContent value="oneone"><OneOneSettingsPanel data={data.oneone} /></TabsContent>}
       <TabsContent value="interviewers"><Interviewers data={data} /></TabsContent>
       <TabsContent value="keywords"><Keywords data={data} /></TabsContent>
       <TabsContent value="limits"><Limits data={data} /></TabsContent>
