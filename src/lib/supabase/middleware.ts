@@ -6,7 +6,7 @@ import { NextResponse, type NextRequest } from "next/server";
  * sends anyone who is not logged in to /login.
  */
 /** Called by outside services, not people: no login. Each route checks its own signature. */
-const PUBLIC_API = ["/api/aisensy/webhook"];
+const PUBLIC_API = ["/api/aisensy/webhook", "/api/oneone/sync"];
 
 export async function updateSession(request: NextRequest) {
   if (PUBLIC_API.includes(request.nextUrl.pathname)) return NextResponse.next({ request });

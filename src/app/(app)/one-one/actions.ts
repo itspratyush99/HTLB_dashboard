@@ -1,0 +1,142 @@
+"use server";
+
+/**
+ * 1:1 Aligned tab and Settings → 1:1 (release "Rose").
+ * Outcome buttons run as the logged-in person (the database checks they're the session's interviewer or
+ * a team member). Rebook and Sync now also need Day.Schedule, so they use the server's service key, but
+ * only after the same check. Keys never reach the browser.
+ */
+import { revalidatePath } from "next/cache";
+import { createClient, getCurrentProfile } from "@/lib/supabase/server";
+import { toIndianMobile } from "@/lib/naukri/clean";
+import type { Role } from "@/lib/naukri/types";
+import { aiSensyKeySet, sendAiSensy } from "@/lib/whatsapp/aisensy";
+import { dayScheduleKeySet } from "@/lib/oneone/dayschedule";
+import { sessionParams } from "@/lib/oneone/plan";
+import { readOneOne, type OneOneSettings } from "@/lib/oneone/settings";
+import { fetchSheetValues, sheetUrlSet } from "@/lib/oneone/sheet";
+import { bookOne, loadContext, runSync, serviceClient, type SyncSummary } from "@/lib/oneone/sync";
+
+type Fail = { ok: false; error: string };
+const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
+async function fullMember() {
+  const me = await getCurrentProfile();
+  return me && (me.is_admin || me.access === "full") ? me : null;
+}
+
+export async function setOutcome(input: { sessionId: string; outcome: "selected" | "rejected" | "no_show" | null }): Promise<{ ok: true; stage: string } | Fail> {
+  if (!UUID.test(input.sessionId ?? "")) return { ok: false, error: "Invalid session." };
+  if (input.outcome !== null && !["selected", "rejected", "no_show"].includes(input.outcome)) return { ok: false, error: "Unknown outcome." };
+  const supabase = await createClient();
+  const { data, error } = await supabase.rpc("set_one_one_outcome", { p_session: input.sessionId, p_outcome: input.outcome });
+  if (error) return { ok: false, error: error.message };
+  revalidatePath("/one-one");
+  return { ok: true, stage: (data as { stage: string }).stage };
+}
+
+/** Books a new session (next free slot) for someone who didn't turn up. */
+export async function rebook(input: { sessionId: string }): Promise<{ ok: true; at: string; interviewer: string | null } | Fail> {
+  if (!UUID.test(input.sessionId ?? "")) return { ok: false, error: "Invalid session." };
+  if (!dayScheduleKeySet()) return { ok: false, error: "DAYSCHEDULE_API_KEY is missing in Vercel." };
+  // Reading the session as the logged-in person proves they may see it (their own, or a team member).
+  const supabase = await createClient();
+  const { data: s } = await supabase
+    .from("one_one_sessions")
+    .select("id, candidate_id, role, candidate_name, email, phone, test_percentage, test_submitted_at, outcome")
+    .eq("id", input.sessionId)
+    .maybeSingle();
+  if (!s) return { ok: false, error: "That session isn't yours or no longer exists." };
+  if (!s.email) return { ok: false, error: "No email for this person: Day.Schedule needs one." };
+  const db = serviceClient();
+  if (!db) return { ok: false, error: "SUPABASE_SERVICE_ROLE_KEY is missing in Vercel." };
+  const { count } = await db
+    .from("one_one_sessions")
+    .select("id", { count: "exact", head: true })
+    .eq("candidate_id", s.candidate_id)
+    .eq("canceled", false)
+    .is("outcome", null)
+    .gt("start_at", new Date().toISOString());
+  if (count) return { ok: false, error: "This person already has an upcoming session." };
+
+  const ctx = await loadContext(db);
+  const r = await bookOne(ctx, {
+    candidateId: s.candidate_id as string,
+    role: s.role as Role,
+    name: s.candidate_name as string,
+    email: s.email as string,
+    phone: s.phone as string,
+    percentage: (s.test_percentage as number | null) ?? null,
+    submittedAt: (s.test_submitted_at as string | null) ?? null,
+    rebookOf: s.id as string,
+  });
+  if (!r.ok) return { ok: false, error: r.error };
+  revalidatePath("/one-one");
+  return { ok: true, at: r.at.toISOString(), interviewer: r.interviewer };
+}
+
+/** Runs the sync now (reads the sheet through the Apps Script when ONEONE_SHEET_URL is set). */
+export async function syncNow(): Promise<{ ok: true; summary: SyncSummary } | Fail> {
+  if (!(await fullMember())) return { ok: false, error: "Only full team members can run the sync." };
+  const db = serviceClient();
+  if (!db) return { ok: false, error: "SUPABASE_SERVICE_ROLE_KEY is missing in Vercel." };
+  let values: unknown[][] | null = null;
+  if (sheetUrlSet()) {
+    try {
+      values = await fetchSheetValues();
+    } catch (e) {
+      return { ok: false, error: e instanceof Error ? e.message : String(e) };
+    }
+  }
+  const summary = await runSync(db, values, "button");
+  revalidatePath("/one-one");
+  return { ok: true, summary };
+}
+
+export async function saveOneOneSettings(input: OneOneSettings): Promise<{ ok: true } | Fail> {
+  const me = await getCurrentProfile();
+  if (!me?.is_admin) return { ok: false, error: "Only admins can change the 1:1 settings." };
+  const clean = readOneOne(input);
+  const supabase = await createClient();
+  const { error } = await supabase.from("app_settings").upsert({ key: "oneone", value: clean });
+  if (error) return { ok: false, error: error.message };
+  revalidatePath("/settings");
+  revalidatePath("/one-one");
+  return { ok: true };
+}
+
+export async function saveHosts(input: { id: number; dayschedule_user_id: number | null; profile_id: string | null }[]): Promise<{ ok: true } | Fail> {
+  const me = await getCurrentProfile();
+  if (!me?.is_admin) return { ok: false, error: "Only admins can change this." };
+  const supabase = await createClient();
+  for (const h of input ?? []) {
+    if (!Number.isInteger(h.id)) continue;
+    const ds = h.dayschedule_user_id === null ? null : Math.round(Number(h.dayschedule_user_id));
+    if (ds !== null && !(ds > 0)) return { ok: false, error: "A Day.Schedule host id must be a number." };
+    if (h.profile_id !== null && !UUID.test(h.profile_id)) return { ok: false, error: "Invalid login." };
+    const { error } = await supabase.from("interviewers").update({ dayschedule_user_id: ds, profile_id: h.profile_id }).eq("id", h.id);
+    if (error) return { ok: false, error: error.message };
+  }
+  revalidatePath("/settings");
+  revalidatePath("/one-one");
+  return { ok: true };
+}
+
+/** Sends the role's 1:1 template to one number, with sample values (tomorrow 11 AM, a sample link). */
+export async function sendOneOneTest(input: { role: Role; mobile: string }): Promise<{ ok: true; to: string } | Fail> {
+  const me = await fullMember();
+  if (!me) return { ok: false, error: "Only full team members can send tests." };
+  if (!aiSensyKeySet()) return { ok: false, error: "AISENSY_API_KEY is missing in Vercel." };
+  const mobile = toIndianMobile(input.mobile ?? "");
+  if (!mobile) return { ok: false, error: "Type a valid 10-digit Indian mobile number." };
+  if (input.role !== "HOS" && input.role !== "ZBM") return { ok: false, error: "Unknown role." };
+  const supabase = await createClient();
+  const { data } = await supabase.from("app_settings").select("value").eq("key", "oneone").maybeSingle();
+  const camp = readOneOne(data?.value).campaigns[input.role];
+  if (!camp.campaign) return { ok: false, error: "Save the AI Sensy campaign name first." };
+  const start = new Date(Date.now() + 86_400_000);
+  start.setUTCHours(5, 30, 0, 0); // 11:00 IST tomorrow
+  const params = sessionParams(camp.params, { name: me.full_name, start, link: "https://zoom.us/j/0000000000", interviewer: "Parul", role: input.role });
+  const r = await sendAiSensy({ campaignName: camp.campaign, destination: `91${mobile}`, userName: me.full_name, templateParams: params, source: "HTLB Tracker test" });
+  return r.ok ? { ok: true, to: `+91 ${mobile}` } : { ok: false, error: r.error };
+}

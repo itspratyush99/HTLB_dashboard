@@ -1,0 +1,94 @@
+import { createClient, getCurrentProfile, toViewer } from "@/lib/supabase/server";
+import type { Interviewer, Stage } from "@/lib/candidates/types";
+import { PageHeader } from "@/components/page-header";
+import { OneOneView, type OneOneSession, type OneOneNumbers, type OneOneRun } from "@/components/oneone/oneone-view";
+import { readOneOne } from "@/lib/oneone/settings";
+import { dayScheduleKeySet } from "@/lib/oneone/dayschedule";
+import { sheetUrlSet } from "@/lib/oneone/sheet";
+
+export const metadata = { title: "1:1 Aligned" };
+export const dynamic = "force-dynamic";
+
+/**
+ * 1:1 Aligned tab: each interviewer's sessions by day (time, name, Zoom link) with Selected / Rejected /
+ * No-show buttons. Interviewer logins see only theirs; team members pick whose (default: their own).
+ */
+export default async function OneOnePage({ searchParams }: { searchParams: Promise<{ who?: string }> }) {
+  const { who } = await searchParams;
+  const supabase = await createClient();
+  const profile = await getCurrentProfile();
+  const viewer = toViewer(profile);
+
+  const [mine, stages, interviewers, settings] = await Promise.all([
+    supabase.rpc("my_one_one_interviewer"),
+    supabase.from("stages").select("id, name, color, position, requires_interviewer").order("position"),
+    supabase.from("interviewers").select("id, name, color, is_active").order("name"),
+    supabase.from("app_settings").select("value").eq("key", "oneone").maybeSingle(),
+  ]);
+  const setupMissing = !!mine.error;
+  const myInterviewer = (mine.data as number | null) ?? null;
+
+  // Whose sessions: interviewer logins only ever see their own (the database enforces it too).
+  let filter: number | "all" | null;
+  if (viewer.interviewerOnly) filter = myInterviewer;
+  else if (who === "all") filter = "all";
+  else if (who && /^\d+$/.test(who)) filter = Number(who);
+  else filter = myInterviewer ?? "all";
+
+  const since = new Date(Date.now() - 14 * 86_400_000).toISOString();
+  let sessions: OneOneSession[] = [];
+  if (!setupMissing) {
+    let q = supabase
+      .from("one_one_sessions")
+      .select("id, candidate_id, role, candidate_name, phone, interviewer_id, start_at, end_at, join_url, outcome, outcome_at, whatsapp_status, whatsapp_error, source, test_percentage")
+      .eq("canceled", false)
+      .gte("start_at", since)
+      .order("start_at")
+      .limit(1500);
+    if (typeof filter === "number") q = q.eq("interviewer_id", filter);
+    const { data } = await q;
+    sessions = (data ?? []) as OneOneSession[];
+  }
+
+  let numbers: OneOneNumbers | null = null;
+  let runs: OneOneRun[] = [];
+  if (viewer.isAdmin && !setupMissing) {
+    const [n, r] = await Promise.all([
+      supabase.rpc("one_one_numbers", { p_from: null, p_to: null }),
+      supabase.from("one_one_runs").select("id, started_at, finished_at, trigger, summary").order("started_at", { ascending: false }).limit(8),
+    ]);
+    numbers = (n.data as OneOneNumbers | null) ?? null;
+    runs = (r.data ?? []) as OneOneRun[];
+  } else if (!viewer.interviewerOnly && !setupMissing) {
+    const r = await supabase.from("one_one_runs").select("id, started_at, finished_at, trigger, summary").order("started_at", { ascending: false }).limit(1);
+    runs = (r.data ?? []) as OneOneRun[];
+  }
+
+  const s = readOneOne(settings.data?.value);
+  return (
+    <>
+      <PageHeader
+        title="1:1 Aligned"
+        description="Booked 1:1 sessions by day (IST). Mark each one Selected, Rejected or No-show: the candidate moves to that stage with the interviewer's name."
+      />
+      <OneOneView
+        sessions={sessions}
+        stages={(stages.data ?? []) as Stage[]}
+        interviewers={(interviewers.data ?? []) as Interviewer[]}
+        viewer={viewer}
+        filter={filter}
+        myInterviewer={myInterviewer}
+        setupMissing={setupMissing}
+        numbers={numbers}
+        runs={runs}
+        status={{
+          bookingOn: s.bookingOn,
+          whatsappOn: s.whatsappOn,
+          dayScheduleKey: dayScheduleKeySet(),
+          sheetUrl: sheetUrlSet(),
+          serviceKey: !!process.env.SUPABASE_SERVICE_ROLE_KEY?.trim(),
+        }}
+      />
+    </>
+  );
+}
