@@ -13,19 +13,34 @@ import type { Role } from "@/lib/naukri/types";
 import { normaliseName } from "@/lib/naukri/clean";
 import { findByNames, findByPhones } from "@/lib/test-results/apply";
 import { mapLimit } from "@/lib/whatsapp/aisensy";
-import { getBooking, hostOf, listBookings, type DsBooking } from "./dayschedule";
+import {
+  getBooking,
+  hostOf,
+  listBookings,
+  type DsBooking,
+} from "./dayschedule";
 import type { SyncContext } from "./sync";
 
 export interface ImportSummary {
   seen: number;
   added: number;
   updated: number;
+  /** Already in the tracker exactly like on Day.Schedule. */
+  unchanged: number;
   movedToAligned: number;
   notInTracker: { name: string; role: Role | null; at: string }[];
   errors: string[];
 }
 
-export const emptyImport = (): ImportSummary => ({ seen: 0, added: 0, updated: 0, movedToAligned: 0, notInTracker: [], errors: [] });
+export const emptyImport = (): ImportSummary => ({
+  seen: 0,
+  added: 0,
+  updated: 0,
+  unchanged: 0,
+  movedToAligned: 0,
+  notInTracker: [],
+  errors: [],
+});
 
 const tenDigits = (p: string | null | undefined) => {
   const d = (p ?? "").replace(/\D/g, "");
@@ -33,7 +48,10 @@ const tenDigits = (p: string | null | undefined) => {
   return /^[6-9]\d{9}$/.test(t) ? t : null;
 };
 
-export function roleOf(b: DsBooking, resources: Record<Role, number>): Role | null {
+export function roleOf(
+  b: DsBooking,
+  resources: Record<Role, number>,
+): Role | null {
   const rid = Number(b.resource_id ?? b.resource?.resource_id);
   if (rid === resources.HOS) return "HOS";
   if (rid === resources.ZBM) return "ZBM";
@@ -43,68 +61,145 @@ export function roleOf(b: DsBooking, resources: Record<Role, number>): Role | nu
 }
 
 /** "Name and HTLB Systems (Parul): HOS 1:1 Session" → "Name" (when the booking has no invitee). */
-const nameFromSubject = (s: string | undefined) => (s ?? "").split(/\s+and HTLB/i)[0].trim();
+const nameFromSubject = (s: string | undefined) =>
+  (s ?? "").split(/\s+and HTLB/i)[0].trim();
 
 /** Saves one batch of Day.Schedule bookings as tracker sessions. */
-export async function importBookings(ctx: SyncContext, bookings: DsBooking[], out: ImportSummary = emptyImport()): Promise<ImportSummary> {
+export async function importBookings(
+  ctx: SyncContext,
+  bookings: DsBooking[],
+  out: ImportSummary = emptyImport(),
+): Promise<ImportSummary> {
   const { db, settings } = ctx;
-  const ones = bookings.filter((b) => b.booking_id && roleOf(b, settings.resources));
+  const ones = bookings.filter(
+    (b) => b.booking_id && roleOf(b, settings.resources),
+  );
   if (!ones.length) return out;
   out.seen += ones.length;
 
+  // Sessions already in the tracker (by Day.Schedule booking).
+  const ids = ones.map((b) => Number(b.booking_id));
+  const { data: existing } = await db
+    .from("one_one_sessions")
+    .select(
+      "id, dayschedule_booking_id, outcome, interviewer_id, dayschedule_user_id, start_at, end_at, join_url, canceled",
+    )
+    .in("dayschedule_booking_id", ids);
+  type Known = {
+    id: string;
+    outcome: string | null;
+    interviewer_id: number | null;
+    dayschedule_user_id: number | null;
+    start_at: string;
+    end_at: string | null;
+    join_url: string | null;
+    canceled: boolean;
+  };
+  const known = new Map(
+    (existing ?? []).map((e) => [Number(e.dayschedule_booking_id), e as Known]),
+  );
+  const same = (
+    k: Known,
+    c: {
+      interviewer_id: number | null;
+      dayschedule_user_id: number | null;
+      start_at: string;
+      end_at: string | null;
+      join_url: string | null;
+      canceled: boolean;
+    },
+  ) =>
+    k.interviewer_id === c.interviewer_id &&
+    Number(k.dayschedule_user_id) === Number(c.dayschedule_user_id) &&
+    Date.parse(k.start_at) === Date.parse(c.start_at) &&
+    (k.end_at ? Date.parse(k.end_at) : null) ===
+      (c.end_at ? Date.parse(c.end_at) : null) &&
+    (k.join_url ?? null) === (c.join_url ?? null) &&
+    k.canceled === c.canceled;
+
   // The list may leave out the invitee: fetch those bookings in full.
   const full: DsBooking[] = await mapLimit(ones, 6, async (b) => {
-    if (b.invitees?.[0]?.email || b.invitees?.[0]?.phone) return b;
+    // Already in the tracker: no need for the invitee (it's only used to find the candidate).
+    if (
+      known.has(Number(b.booking_id)) ||
+      b.invitees?.[0]?.email ||
+      b.invitees?.[0]?.phone
+    )
+      return b;
     try {
       return await getBooking(Number(b.booking_id));
     } catch (e) {
-      out.errors.push(`#${b.booking_id}: ${e instanceof Error ? e.message : String(e)}`);
+      out.errors.push(
+        `#${b.booking_id}: ${e instanceof Error ? e.message : String(e)}`,
+      );
       return b;
     }
   });
 
-  type Item = { b: DsBooking; role: Role; name: string; email: string | null; phone: string | null; candidateId?: string };
+  type Item = {
+    b: DsBooking;
+    role: Role;
+    name: string;
+    email: string | null;
+    phone: string | null;
+    candidateId?: string;
+  };
   const items: Item[] = full.map((b) => {
     const inv = b.invitees?.[0];
     return {
       b,
       role: roleOf(b, settings.resources)!,
-      name: (inv?.name || nameFromSubject(b.subject) || "Unknown").replace(/\s+/g, " ").trim(),
+      name: (inv?.name || nameFromSubject(b.subject) || "Unknown")
+        .replace(/\s+/g, " ")
+        .trim(),
       email: inv?.email?.trim().toLowerCase() || null,
       phone: tenDigits((inv as { phone?: string } | undefined)?.phone),
     };
   });
 
   // Match: mobile → email → unique name, always in the event's role.
-  const byPhone = await findByPhones(db, items.map((i) => i.phone).filter((p): p is string => !!p));
+  const byPhone = await findByPhones(
+    db,
+    items.map((i) => i.phone).filter((p): p is string => !!p),
+  );
   for (const it of items) {
     if (!it.phone) continue;
-    const c = byPhone.find((x) => x.primary_phone === it.phone && x.role === it.role);
+    const c = byPhone.find(
+      (x) => x.primary_phone === it.phone && x.role === it.role,
+    );
     if (c) it.candidateId = c.id;
   }
-  const emails = [...new Set(items.filter((i) => !i.candidateId && i.email).map((i) => i.email!))];
+  const emails = [
+    ...new Set(
+      items.filter((i) => !i.candidateId && i.email).map((i) => i.email!),
+    ),
+  ];
   if (emails.length) {
-    const { data } = await db.from("candidates").select("id, role, email_norm").in("email_norm", emails);
+    const { data } = await db
+      .from("candidates")
+      .select("id, role, email_norm")
+      .in("email_norm", emails);
     for (const it of items) {
       if (it.candidateId || !it.email) continue;
-      const c = (data ?? []).filter((x) => x.email_norm === it.email && x.role === it.role);
+      const c = (data ?? []).filter(
+        (x) => x.email_norm === it.email && x.role === it.role,
+      );
       if (c.length === 1) it.candidateId = c[0].id as string;
     }
   }
   for (const role of ["HOS", "ZBM"] as Role[]) {
     const left = items.filter((i) => !i.candidateId && i.role === role);
     if (!left.length) continue;
-    const same = await findByNames(db, role, left.map((i) => normaliseName(i.name)));
+    const same = await findByNames(
+      db,
+      role,
+      left.map((i) => normaliseName(i.name)),
+    );
     for (const it of left) {
       const hits = same.filter((s) => s.name_norm === normaliseName(it.name));
       if (hits.length === 1) it.candidateId = hits[0].id;
     }
   }
-
-  // Sessions already in the tracker (by Day.Schedule booking).
-  const ids = items.map((i) => Number(i.b.booking_id));
-  const { data: existing } = await db.from("one_one_sessions").select("id, dayschedule_booking_id, outcome").in("dayschedule_booking_id", ids);
-  const known = new Map((existing ?? []).map((e) => [Number(e.dayschedule_booking_id), e as { id: string; outcome: string | null }]));
 
   const now = Date.now();
   const inserts: Record<string, unknown>[] = [];
@@ -113,7 +208,10 @@ export async function importBookings(ctx: SyncContext, bookings: DsBooking[], ou
   for (const it of items) {
     const b = it.b;
     const dsUser = hostOf(b);
-    const iv = ctx.interviewers.find((i) => dsUser !== null && Number(i.dayschedule_user_id) === dsUser) ?? null;
+    const iv =
+      ctx.interviewers.find(
+        (i) => dsUser !== null && Number(i.dayschedule_user_id) === dsUser,
+      ) ?? null;
     const canceled = /cancel/i.test(b.status ?? "");
     const noShow = /no.?show/i.test(b.status ?? "");
     const common = {
@@ -127,15 +225,29 @@ export async function importBookings(ctx: SyncContext, bookings: DsBooking[], ou
     };
     const k = known.get(Number(b.booking_id));
     if (k) {
-      const { error } = await db
-        .from("one_one_sessions")
-        .update({ ...common, ...(noShow && !k.outcome ? { outcome: "no_show", outcome_at: new Date().toISOString() } : {}) })
-        .eq("id", k.id);
-      if (error) out.errors.push(`#${b.booking_id}: ${error.message}`);
-      else out.updated++;
+      const setNoShow = noShow && !k.outcome;
+      if (!setNoShow && same(k, common)) {
+        out.unchanged++;
+      } else {
+        const { error } = await db
+          .from("one_one_sessions")
+          .update({
+            ...common,
+            ...(noShow && !k.outcome
+              ? { outcome: "no_show", outcome_at: new Date().toISOString() }
+              : {}),
+          })
+          .eq("id", k.id);
+        if (error) out.errors.push(`#${b.booking_id}: ${error.message}`);
+        else out.updated++;
+      }
     } else {
       if (!it.candidateId) {
-        out.notInTracker.push({ name: it.name, role: it.role, at: common.start_at });
+        out.notInTracker.push({
+          name: it.name,
+          role: it.role,
+          at: common.start_at,
+        });
         continue;
       }
       inserts.push({
@@ -148,35 +260,60 @@ export async function importBookings(ctx: SyncContext, bookings: DsBooking[], ou
         dayschedule_booking_id: Number(b.booking_id),
         source: "linked",
         whatsapp_status: "skipped",
-        ...(noShow ? { outcome: "no_show", outcome_at: new Date().toISOString() } : {}),
+        ...(noShow
+          ? { outcome: "no_show", outcome_at: new Date().toISOString() }
+          : {}),
       });
     }
     if (it.candidateId && iv && !canceled) {
       owners.set(iv.id, [...(owners.get(iv.id) ?? []), it.candidateId]);
-      if (Date.parse(b.start_at) > now) upcoming.set(iv.id, [...(upcoming.get(iv.id) ?? []), it.candidateId]);
+      if (Date.parse(b.start_at) > now)
+        upcoming.set(iv.id, [...(upcoming.get(iv.id) ?? []), it.candidateId]);
     }
   }
   for (let i = 0; i < inserts.length; i += 100) {
-    const { error } = await db.from("one_one_sessions").insert(inserts.slice(i, i + 100));
+    const { error } = await db
+      .from("one_one_sessions")
+      .insert(inserts.slice(i, i + 100));
     if (error) out.errors.push(`Saving sessions: ${error.message}`);
     else out.added += Math.min(100, inserts.length - i);
   }
 
   // Candidates: their interviewer (if none yet), and 1:1 Aligned for upcoming sessions (forward only).
   for (const [ivId, cands] of owners) {
-    await db.from("candidates").update({ interviewer_id: ivId }).in("id", [...new Set(cands)]).is("interviewer_id", null);
+    await db
+      .from("candidates")
+      .update({ interviewer_id: ivId })
+      .in("id", [...new Set(cands)])
+      .is("interviewer_id", null);
   }
   if (ctx.alignedStageId && upcoming.size) {
-    const { data: aligned } = await db.from("stages").select("position").eq("id", ctx.alignedStageId).maybeSingle();
+    const { data: aligned } = await db
+      .from("stages")
+      .select("position")
+      .eq("id", ctx.alignedStageId)
+      .maybeSingle();
     const alignedPos = (aligned?.position as number | undefined) ?? Infinity;
     for (const [ivId, cands] of upcoming) {
-      const { data: rows } = await db.from("candidates").select("id, stage_id").in("id", [...new Set(cands)]);
+      const { data: rows } = await db
+        .from("candidates")
+        .select("id, stage_id")
+        .in("id", [...new Set(cands)]);
       const stageIds = [...new Set((rows ?? []).map((r) => r.stage_id))];
-      const { data: st } = await db.from("stages").select("id, position").in("id", stageIds);
+      const { data: st } = await db
+        .from("stages")
+        .select("id, position")
+        .in("id", stageIds);
       const pos = new Map((st ?? []).map((s) => [s.id, s.position as number]));
-      const behind = (rows ?? []).filter((r) => (pos.get(r.stage_id) ?? 0) < alignedPos).map((r) => r.id as string);
+      const behind = (rows ?? [])
+        .filter((r) => (pos.get(r.stage_id) ?? 0) < alignedPos)
+        .map((r) => r.id as string);
       if (behind.length) {
-        const { error } = await db.rpc("move_candidates", { p_ids: behind, p_stage_id: ctx.alignedStageId, p_interviewer_id: ivId });
+        const { error } = await db.rpc("move_candidates", {
+          p_ids: behind,
+          p_stage_id: ctx.alignedStageId,
+          p_interviewer_id: ivId,
+        });
         if (error) out.errors.push(`Moving to 1:1 Aligned: ${error.message}`);
         else out.movedToAligned += behind.length;
       }
@@ -189,15 +326,30 @@ export async function importBookings(ctx: SyncContext, bookings: DsBooking[], ou
  * Imports Day.Schedule bookings starting from `start` up to `end` (YYYY-MM-DD), page by page, until the
  * deadline. Answers where to continue (offset) when there is more.
  */
-export async function importWindow(ctx: SyncContext, a: { start: string; end: string; offset?: number; deadline: number; out?: ImportSummary }) {
+export async function importWindow(
+  ctx: SyncContext,
+  a: {
+    start: string;
+    end: string;
+    offset?: number;
+    deadline: number;
+    out?: ImportSummary;
+  },
+) {
   const out = a.out ?? emptyImport();
   let offset = a.offset ?? 0;
   const limit = 50;
   for (;;) {
     if (Date.now() > a.deadline) return { out, done: false, offset };
-    const page = await listBookings({ start: a.start, end: a.end, offset, limit });
+    const page = await listBookings({
+      start: a.start,
+      end: a.end,
+      offset,
+      limit,
+    });
     await importBookings(ctx, page, out);
-    if (page.length < limit) return { out, done: true, offset: offset + page.length };
+    if (page.length < limit)
+      return { out, done: true, offset: offset + page.length };
     offset += limit;
   }
 }

@@ -317,12 +317,12 @@ export async function runSync(db: SupabaseClient, values: unknown[][] | null, tr
         const r = await importWindow(ctx, {
           start: istDate(new Date(now.getTime() - 2 * 86_400_000)),
           end: istDate(new Date(now.getTime() + 21 * 86_400_000)),
-          deadline: started + 18_000,
+          deadline: started + 12_000,
         });
         const { notInTracker, ...rest } = r.out;
         summary.dsImport = { ...rest, notInTracker: notInTracker.length, notInTrackerNames: notInTracker.slice(0, 20).map((x) => x.name) };
       } catch (e) {
-        summary.dsImport = { seen: 0, added: 0, updated: 0, movedToAligned: 0, notInTracker: 0, notInTrackerNames: [], errors: [e instanceof Error ? e.message : String(e)] };
+        summary.dsImport = { seen: 0, added: 0, updated: 0, unchanged: 0, movedToAligned: 0, notInTracker: 0, notInTrackerNames: [], errors: [e instanceof Error ? e.message : String(e)] };
       }
     }
 
