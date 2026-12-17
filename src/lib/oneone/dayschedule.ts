@@ -92,11 +92,16 @@ export function getBooking(id: number) {
 }
 
 /** Books one session for one candidate with one host. The Zoom link is made a few seconds later. */
-export function createBooking(a: { resourceId: number; hostUserId: number; start: string; name: string; email: string; phone: string }) {
+export function createBooking(a: { resourceId: number; hostUserId: number; start: string; minutes: number; name: string; email: string; phone: string }) {
+  const start = new Date(a.start);
+  const minutes = a.minutes > 0 ? a.minutes : 10;
   return call<DsBooking>("POST", "/bookings", {}, {
     resource: { resource_id: a.resourceId },
     host: { user_id: a.hostUserId },
-    start_at: new Date(a.start).toISOString(),
+    start_at: start.toISOString(),
+    // Day.Schedule needs the end (or the length) of the session.
+    end_at: new Date(start.getTime() + minutes * 60_000).toISOString(),
+    duration: minutes,
     time_zone: "Asia/Kolkata",
     location: { type: "zoom" },
     source: "api",
