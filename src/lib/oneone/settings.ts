@@ -7,9 +7,13 @@ import type { Role } from "@/lib/naukri/types";
 export interface OneOneCampaign {
   /** The AI Sensy API campaign name ("" = no WhatsApp for this role). */
   campaign: string;
+  /** Used after "Rebook" (a no-show booked again). Same template values. "" = use `campaign`. */
+  rebookCampaign: string;
+  /** Header image of the template (https link to the image itself). "" = none. */
+  mediaUrl: string;
   /**
-   * Template variables, in order. Placeholders: {first_name} {name} {date} {time} {day} {link}
-   * {interviewer} {role}.
+   * Template variables, in order. Placeholders: {first_name} {name} {date_full} {time_short} {date}
+   * {time} {day} {link} {interviewer} {role}.
    */
   params: string[];
 }
@@ -38,7 +42,14 @@ export interface OneOneSettings {
 /** The last person booked before the automation was built submitted on 14 Dec 2026, 12:06 am IST. */
 export const DEFAULT_SINCE = "2026-12-14T00:06:00+05:30";
 
-export const DEFAULT_PARAMS = ["{first_name}", "{date}", "{time}", "{link}"];
+/** htlb_1on1_aligned_*_final: "Dear {{1}} … scheduled for {{2}} at {{3}}" → Pratyush, 16 Dec 2026, 2:30 PM. */
+export const DEFAULT_PARAMS = ["{first_name}", "{date_full}", "{time_short}"];
+
+/** The 1-on-1 banners already in AI Sensy (Templates → media). */
+export const DEFAULT_MEDIA = {
+  HOS: "https://d3jt6ku4g6z5l8.cloudfront.net/IMAGE/6ae1c8043672a62c27ff22a9/27b0dc25-119a-461c-82f7-94da46eac9fb_HOS1on1Banner.png",
+  ZBM: "https://d3jt6ku4g6z5l8.cloudfront.net/IMAGE/6ae1c8043672a62c27ff22a9/d454c8ca-838e-442c-a765-278b03d9d9c6_ZBM1on1Banner.png",
+};
 
 export const DEFAULT_ONEONE: OneOneSettings = {
   bookingOn: false,
@@ -51,8 +62,8 @@ export const DEFAULT_ONEONE: OneOneSettings = {
   sendToHour: 21,
   maxPerRun: 12,
   campaigns: {
-    HOS: { campaign: "", params: DEFAULT_PARAMS },
-    ZBM: { campaign: "", params: DEFAULT_PARAMS },
+    HOS: { campaign: "", rebookCampaign: "", mediaUrl: DEFAULT_MEDIA.HOS, params: DEFAULT_PARAMS },
+    ZBM: { campaign: "", rebookCampaign: "", mediaUrl: DEFAULT_MEDIA.ZBM, params: DEFAULT_PARAMS },
   },
 };
 
@@ -61,10 +72,16 @@ const num = (v: unknown, d: number, min: number, max: number) => {
   return Number.isFinite(n) ? Math.min(max, Math.max(min, n)) : d;
 };
 
-function readCampaign(v: unknown): OneOneCampaign {
+function readCampaign(v: unknown, role: Role): OneOneCampaign {
   const o = (v && typeof v === "object" ? v : {}) as Record<string, unknown>;
   const params = Array.isArray(o.params) ? o.params.map((p) => String(p ?? "").slice(0, 200)).slice(0, 10) : DEFAULT_PARAMS;
-  return { campaign: typeof o.campaign === "string" ? o.campaign.trim().slice(0, 120) : "", params };
+  const str = (x: unknown, max: number) => (typeof x === "string" ? x.trim().slice(0, max) : "");
+  return {
+    campaign: str(o.campaign, 120),
+    rebookCampaign: str(o.rebookCampaign, 120),
+    mediaUrl: typeof o.mediaUrl === "string" ? o.mediaUrl.trim().slice(0, 1000) : DEFAULT_MEDIA[role],
+    params,
+  };
 }
 
 /** Reads the saved value (any shape) into complete settings. */
@@ -89,8 +106,8 @@ export function readOneOne(value: unknown): OneOneSettings {
     sendToHour: to > from ? to : DEFAULT_ONEONE.sendToHour,
     maxPerRun: Math.round(num(o.maxPerRun, DEFAULT_ONEONE.maxPerRun, 1, 40)),
     campaigns: {
-      HOS: camps.HOS ? readCampaign(camps.HOS) : DEFAULT_ONEONE.campaigns.HOS,
-      ZBM: camps.ZBM ? readCampaign(camps.ZBM) : DEFAULT_ONEONE.campaigns.ZBM,
+      HOS: camps.HOS ? readCampaign(camps.HOS, "HOS") : DEFAULT_ONEONE.campaigns.HOS,
+      ZBM: camps.ZBM ? readCampaign(camps.ZBM, "ZBM") : DEFAULT_ONEONE.campaigns.ZBM,
     },
   };
 }

@@ -177,3 +177,16 @@ describe("one 1:1 per person", () => {
     expect(planBookings({ ...base, sessions: [{ candidate_id: "ravi-hos", canceled: false, email: null, phone: "9876500002" }] }).book).toHaveLength(0);
   });
 });
+
+describe("the htlb_1on1_aligned templates", () => {
+  it("fill as 'Dear Pratyush … scheduled for 16 Dec 2026 at 2:30 PM'", () => {
+    const p = sessionParams(readOneOne(null).campaigns.ZBM.params, { name: "pratyush kumar", start: new Date("2026-12-16T09:00:00Z"), link: null, interviewer: null, role: "ZBM" });
+    expect(p).toEqual(["Pratyush", "16 Dec 2026", "2:30 PM"]);
+  });
+  it("have the 1-on-1 banners as header images by default", () => {
+    const s = readOneOne({ campaigns: { HOS: { campaign: "x" } } });
+    expect(s.campaigns.HOS.mediaUrl).toMatch(/HOS1on1Banner\.png$/);
+    expect(s.campaigns.ZBM.mediaUrl).toMatch(/ZBM1on1Banner\.png$/);
+    expect(readOneOne({ campaigns: { HOS: { campaign: "x", mediaUrl: "" } } }).campaigns.HOS.mediaUrl).toBe("");
+  });
+});

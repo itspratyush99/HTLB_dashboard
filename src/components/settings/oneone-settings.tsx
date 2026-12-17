@@ -6,7 +6,7 @@ import { Check, Loader2, Send, X } from "lucide-react";
 import { toast } from "sonner";
 import type { Role } from "@/lib/naukri/types";
 import type { OneOneSettings } from "@/lib/oneone/settings";
-import { saveHosts, saveOneOneSettings, sendOneOneTest } from "@/app/(app)/one-one/actions";
+import { importDayScheduleHistory, saveHosts, saveOneOneSettings, sendOneOneTest } from "@/app/(app)/one-one/actions";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 
@@ -22,6 +22,8 @@ export interface OneOneSettingsData {
 const PARAM_TOKENS = [
   { token: "{first_name}", label: "First name" },
   { token: "{name}", label: "Full name" },
+  { token: "{date_full}", label: "Date (16 Dec 2026)" },
+  { token: "{time_short}", label: "Time (2:30 PM)" },
   { token: "{date}", label: "Date (Thu, 17 Dec)" },
   { token: "{day}", label: "Day (Thursday)" },
   { token: "{time}", label: "Time (3:30 PM IST)" },
@@ -55,7 +57,7 @@ export function OneOneSettingsPanel({ data }: { data: OneOneSettingsData }) {
   const [hosts, setHosts] = useState(data.hosts);
   const [saving, setSaving] = useState(false);
   const [testMobile, setTestMobile] = useState("");
-  const [testing, setTesting] = useState<Role | null>(null);
+  const [testing, setTesting] = useState<string | null>(null);
   const dirty = JSON.stringify(s) !== JSON.stringify(data.settings);
   const hostsDirty = JSON.stringify(hosts) !== JSON.stringify(data.hosts);
 
@@ -87,10 +89,10 @@ export function OneOneSettingsPanel({ data }: { data: OneOneSettingsData }) {
     toast.success("Interviewers saved");
     start(() => router.refresh());
   }
-  async function test(role: Role) {
+  async function test(role: Role, rebook = false) {
     if (dirty) return toast.error("Save the settings first.");
-    setTesting(role);
-    const r = await sendOneOneTest({ role, mobile: testMobile });
+    setTesting(rebook ? `${role}-rebook` : role);
+    const r = await sendOneOneTest({ role, mobile: testMobile, rebook });
     setTesting(null);
     if (r.ok) toast.success(`Test sent to ${r.to}`, { description: "With your name, tomorrow 11 AM and a sample Zoom link." });
     else toast.error("Test not sent", { description: r.error });
@@ -193,6 +195,17 @@ export function OneOneSettingsPanel({ data }: { data: OneOneSettingsData }) {
                 <label className="grid gap-1 text-xs font-medium">
                   {role}: AI Sensy API campaign name
                   <Input value={c.campaign} onChange={(e) => setCamp(role, { campaign: e.target.value })} placeholder="exactly as in AI Sensy" className="font-mono text-xs" />
+                  <span className="font-normal text-muted-foreground">With the template htlb_1on1_aligned_{role === "HOS" ? "hos_final" : "zbm_final_"}.</span>
+                </label>
+                <label className="grid gap-1 text-xs font-medium">
+                  After &quot;Rebook&quot; (optional)
+                  <Input value={c.rebookCampaign} onChange={(e) => setCamp(role, { rebookCampaign: e.target.value })} placeholder="campaign with the …_rebooked template" className="font-mono text-xs" />
+                  <span className="font-normal text-muted-foreground">Empty = the campaign above is used for rebooked people too.</span>
+                </label>
+                <label className="grid gap-1 text-xs font-medium">
+                  Header image link
+                  <Input value={c.mediaUrl} onChange={(e) => setCamp(role, { mediaUrl: e.target.value })} placeholder="https://… (the image itself)" className="font-mono text-xs" />
+                  {c.mediaUrl && <span className="truncate font-normal text-muted-foreground">{decodeURIComponent(c.mediaUrl.split("/").pop() ?? "")}</span>}
                 </label>
                 <div className="grid gap-1.5">
                   <span className="text-xs font-medium">Template values</span>
@@ -224,6 +237,11 @@ export function OneOneSettingsPanel({ data }: { data: OneOneSettingsData }) {
                   <Button size="sm" variant="outline" disabled={!c.campaign || !data.env.aisensy || testing !== null || !testMobile.trim()} onClick={() => test(role)}>
                     {testing === role ? <Loader2 className="animate-spin" /> : <Send />} Send test
                   </Button>
+                  {c.rebookCampaign && (
+                    <Button size="sm" variant="ghost" disabled={!data.env.aisensy || testing !== null || !testMobile.trim()} onClick={() => test(role, true)}>
+                      {testing === `${role}-rebook` ? <Loader2 className="animate-spin" /> : <Send />} Test rebook
+                    </Button>
+                  )}
                 </div>
               </div>
             );
@@ -295,6 +313,99 @@ export function OneOneSettingsPanel({ data }: { data: OneOneSettingsData }) {
           {hostsDirty && <span className="text-xs text-amber-700">Unsaved changes</span>}
         </div>
       </Panel>
+      <HistoryImport />
     </div>
+  );
+}
+
+type ImportTotals = { seen: number; added: number; updated: number; movedToAligned: number; notInTracker: { name: string; role: string | null; at: string }[]; errors: string[] };
+
+/** Brings every 1:1 session on Day.Schedule (history and upcoming) into the tracker. */
+function HistoryImport() {
+  const router = useRouter();
+  const today = new Date(Date.now() + 330 * 60_000).toISOString().slice(0, 10);
+  const ahead = new Date(Date.now() + (330 + 21 * 24 * 60) * 60_000).toISOString().slice(0, 10);
+  const [from, setFrom] = useState("2026-11-01");
+  const [to, setTo] = useState(ahead);
+  const [running, setRunning] = useState(false);
+  const [totals, setTotals] = useState<ImportTotals | null>(null);
+
+  async function run() {
+    setRunning(true);
+    const sum: ImportTotals = { seen: 0, added: 0, updated: 0, movedToAligned: 0, notInTracker: [], errors: [] };
+    setTotals({ ...sum });
+    let offset = 0;
+    for (let i = 0; i < 60; i++) {
+      const r = await importDayScheduleHistory({ from, to, offset });
+      if (!r.ok) {
+        toast.error("Import stopped", { description: r.error });
+        break;
+      }
+      sum.seen += r.summary.seen;
+      sum.added += r.summary.added;
+      sum.updated += r.summary.updated;
+      sum.movedToAligned += r.summary.movedToAligned;
+      sum.notInTracker.push(...r.summary.notInTracker);
+      sum.errors.push(...r.summary.errors);
+      setTotals({ ...sum, notInTracker: [...sum.notInTracker], errors: [...sum.errors] });
+      offset = r.offset;
+      if (r.done) {
+        toast.success("Day.Schedule import done", { description: `${sum.added} sessions added, ${sum.updated} updated.` });
+        break;
+      }
+    }
+    setRunning(false);
+    router.refresh();
+  }
+
+  return (
+    <Panel
+      title="Day.Schedule history"
+      description={
+        <>
+          Brings every 1:1 session on Day.Schedule into the tracker, also the ones booked by hand: with its interviewer, cancelled ones marked, and Day.Schedule&apos;s
+          no-shows as No-show. Upcoming sessions move the person to 1:1 Aligned. Nothing is booked or sent. Safe to run again. (Every 2-hour sync already does this for the
+          last 2 days and the next 3 weeks.)
+        </>
+      }
+    >
+      <div className="flex flex-wrap items-end gap-3">
+        <label className="grid gap-1 text-xs font-medium">
+          From
+          <Input type="date" value={from} max={to} onChange={(e) => setFrom(e.target.value)} className="w-44" />
+        </label>
+        <label className="grid gap-1 text-xs font-medium">
+          To
+          <Input type="date" value={to} min={from} onChange={(e) => setTo(e.target.value)} className="w-44" />
+        </label>
+        <Button onClick={run} disabled={running || !from || !to}>
+          {running && <Loader2 className="animate-spin" />} Import from Day.Schedule
+        </Button>
+        <span className="text-xs text-muted-foreground">Today is {today}.</span>
+      </div>
+      {totals && (
+        <div className="mt-4 grid gap-2 text-sm">
+          <p>
+            {running ? "Working… " : ""}
+            <b>{totals.seen}</b> sessions read · <b>{totals.added}</b> added · <b>{totals.updated}</b> already there (updated) · <b>{totals.movedToAligned}</b> moved to 1:1 Aligned
+          </p>
+          {totals.notInTracker.length > 0 && (
+            <details className="text-xs">
+              <summary className="cursor-pointer text-amber-800">
+                {totals.notInTracker.length} not found in the tracker (different mobile, email and name), so not added
+              </summary>
+              <ul className="mt-1 max-h-48 overflow-auto text-muted-foreground">
+                {totals.notInTracker.map((x, i) => (
+                  <li key={i}>
+                    {x.name} · {x.role ?? "?"} · {new Date(x.at).toLocaleString("en-IN", { timeZone: "Asia/Kolkata", dateStyle: "medium", timeStyle: "short" })}
+                  </li>
+                ))}
+              </ul>
+            </details>
+          )}
+          {totals.errors.length > 0 && <p className="text-xs text-red-700">{totals.errors.slice(0, 5).join(" · ")}</p>}
+        </div>
+      )}
+    </Panel>
   );
 }

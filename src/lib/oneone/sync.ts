@@ -14,9 +14,11 @@ import { normaliseName } from "@/lib/naukri/clean";
 import { countTestRows, parseTestFile, planNewPeople, planTestResults, type FoundCandidate } from "@/lib/test-results/parse";
 import { applyTestResults, findByNames, findByPhones, loadTestSettings } from "@/lib/test-results/apply";
 import { aiSensyKeySet, sendAiSensy } from "@/lib/whatsapp/aisensy";
+import { campaignMedia } from "@/lib/whatsapp/campaigns";
 import { createBooking, dayScheduleKeySet, findBookingsByEmail, getAvailability, getBooking, hostOf, isOneOneBooking } from "./dayschedule";
 import { canSendNow, istDate, pickSlot, planBookings, sessionParams, sheetToRoles, type Availability, type BookingPick, type ExistingSession } from "./plan";
 import { readOneOne, type OneOneSettings } from "./settings";
+import { importWindow, type ImportSummary } from "./import";
 
 const ROLES: Role[] = ["HOS", "ZBM"];
 
@@ -60,6 +62,8 @@ export interface SyncSummary {
   /** People waiting because the role's Day.Schedule event has no free slot in the next 10 days. */
   noSlot?: Partial<Record<Role, number>>;
   whatsapp: { sent: number; failed: number; waiting: number; held?: string };
+  /** Sessions on Day.Schedule (also booked by hand) brought into the tracker: from 2 days ago to 3 weeks ahead. */
+  dsImport?: Omit<ImportSummary, "notInTracker"> & { notInTracker: number; notInTrackerNames: string[] };
 }
 
 export async function loadContext(db: SupabaseClient, now = new Date()): Promise<SyncContext> {
@@ -222,7 +226,7 @@ export async function sendWaiting(ctx: SyncContext, deadline: number): Promise<S
 
   const { data } = await db
     .from("one_one_sessions")
-    .select("id, candidate_id, role, candidate_name, phone, start_at, join_url, dayschedule_booking_id, interviewer_id, created_at")
+    .select("id, candidate_id, role, candidate_name, phone, start_at, join_url, dayschedule_booking_id, interviewer_id, created_at, source")
     .eq("whatsapp_status", "waiting")
     .eq("canceled", false)
     .order("start_at")
@@ -258,7 +262,16 @@ export async function sendWaiting(ctx: SyncContext, deadline: number): Promise<S
     }
     const iv = ctx.interviewers.find((i) => i.id === s.interviewer_id)?.name ?? null;
     const params = sessionParams(camp.params, { name: s.candidate_name as string, start, link, interviewer: iv, role: s.role as string });
-    const r = await sendAiSensy({ campaignName: camp.campaign, destination: `91${phone}`, userName: s.candidate_name as string, templateParams: params, source: "HTLB Tracker 1:1" });
+    // A no-show booked again gets the "rebooked" template when one is set.
+    const campaignName = s.source === "rebook" && camp.rebookCampaign ? camp.rebookCampaign : camp.campaign;
+    const r = await sendAiSensy({
+      campaignName,
+      destination: `91${phone}`,
+      userName: s.candidate_name as string,
+      templateParams: params,
+      media: campaignMedia(camp),
+      source: "HTLB Tracker 1:1",
+    });
     const nowIso = new Date().toISOString();
     await db
       .from("one_one_sessions")
@@ -269,8 +282,8 @@ export async function sendWaiting(ctx: SyncContext, deadline: number): Promise<S
       candidate_name: s.candidate_name,
       role: s.role,
       destination: `91${phone}`,
-      campaign: camp.campaign,
-      campaign_label: "1:1 aligned",
+      campaign: campaignName,
+      campaign_label: s.source === "rebook" ? "1:1 rebooked" : "1:1 aligned",
       template_params: params,
       batch_id: batch,
       status: r.ok ? "sent" : "failed",
@@ -297,6 +310,21 @@ export async function runSync(db: SupabaseClient, values: unknown[][] | null, tr
   try {
     const ctx = await loadContext(db, now);
     const picks: (BookingPick & { role: Role })[] = [];
+
+    // 0. Day.Schedule → tracker: sessions booked by hand show up too, and nobody gets booked twice.
+    if (dayScheduleKeySet()) {
+      try {
+        const r = await importWindow(ctx, {
+          start: istDate(new Date(now.getTime() - 2 * 86_400_000)),
+          end: istDate(new Date(now.getTime() + 21 * 86_400_000)),
+          deadline: started + 18_000,
+        });
+        const { notInTracker, ...rest } = r.out;
+        summary.dsImport = { ...rest, notInTracker: notInTracker.length, notInTrackerNames: notInTracker.slice(0, 20).map((x) => x.name) };
+      } catch (e) {
+        summary.dsImport = { seen: 0, added: 0, updated: 0, movedToAligned: 0, notInTracker: 0, notInTrackerNames: [], errors: [e instanceof Error ? e.message : String(e)] };
+      }
+    }
 
     if (values) {
       const split = sheetToRoles(values);

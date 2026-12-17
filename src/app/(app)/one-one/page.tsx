@@ -8,6 +8,8 @@ import { sheetUrlSet } from "@/lib/oneone/sheet";
 
 export const metadata = { title: "1:1 Aligned" };
 export const dynamic = "force-dynamic";
+// Sync now, Rebook and the Day.Schedule import call outside services.
+export const maxDuration = 60;
 
 /**
  * 1:1 Aligned tab: each interviewer's sessions by day (time, name, Zoom link) with Selected / Rejected /
@@ -50,6 +52,20 @@ export default async function OneOnePage({ searchParams }: { searchParams: Promi
     sessions = (data ?? []) as OneOneSession[];
   }
 
+  // Earlier sessions without a button pressed: only nag for people still at 1:1 Aligned or before
+  // (someone already moved on, e.g. sessions brought in from Day.Schedule's history, is done).
+  const stageList = (stages.data ?? []) as Stage[];
+  const alignedPos = stageList.find((x) => x.name === "1:1 Aligned")?.position ?? Infinity;
+  const pastOpen = [...new Set(sessions.filter((x) => !x.outcome && Date.parse(x.start_at) < Date.now()).map((x) => x.candidate_id))];
+  const movedOn: string[] = [];
+  for (let i = 0; i < pastOpen.length; i += 200) {
+    const { data } = await supabase.from("candidates").select("id, stage_id").in("id", pastOpen.slice(i, i + 200));
+    for (const c of data ?? []) {
+      const pos = stageList.find((x) => x.id === c.stage_id)?.position ?? 0;
+      if (pos > alignedPos) movedOn.push(c.id as string);
+    }
+  }
+
   let numbers: OneOneNumbers | null = null;
   let runs: OneOneRun[] = [];
   let autoBook: AutoBookHost[] | null = null;
@@ -76,7 +92,8 @@ export default async function OneOnePage({ searchParams }: { searchParams: Promi
       />
       <OneOneView
         sessions={sessions}
-        stages={(stages.data ?? []) as Stage[]}
+        stages={stageList}
+        movedOn={movedOn}
         interviewers={(interviewers.data ?? []) as Interviewer[]}
         viewer={viewer}
         filter={filter}

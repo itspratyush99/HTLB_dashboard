@@ -234,6 +234,8 @@ export const canSendNow = (now: Date, s: Pick<OneOneSettings, "sendFromHour" | "
 
 export const fmtDate = (d: Date) => new Intl.DateTimeFormat("en-IN", { timeZone: IST, weekday: "short", day: "numeric", month: "short" }).format(d);
 export const fmtDay = (d: Date) => new Intl.DateTimeFormat("en-IN", { timeZone: IST, weekday: "long" }).format(d);
+/** "16 Dec 2026" */
+export const fmtDateFull = (d: Date) => new Intl.DateTimeFormat("en-GB", { timeZone: IST, day: "numeric", month: "short", year: "numeric" }).format(d).replace("Sept", "Sep");
 export const fmtTime = (d: Date) => new Intl.DateTimeFormat("en-IN", { timeZone: IST, hour: "numeric", minute: "2-digit", hour12: true }).format(d).toUpperCase();
 
 /** Fills the 1:1 template variables. Empty values become "-" (AI Sensy rejects blanks). */
@@ -242,6 +244,8 @@ export function sessionParams(params: string[], p: { name: string; start: Date; 
     "{first_name}": firstName(p.name),
     "{name}": p.name.trim().replace(/\s+/g, " "),
     "{date}": fmtDate(p.start),
+    "{date_full}": fmtDateFull(p.start),
+    "{time_short}": fmtTime(p.start),
     "{day}": fmtDay(p.start),
     "{time}": `${fmtTime(p.start)} IST`,
     "{link}": p.link ?? "",
@@ -249,7 +253,7 @@ export function sessionParams(params: string[], p: { name: string; start: Date; 
     "{role}": p.role,
   };
   return params.map((t) => {
-    const v = t.replace(/\{(first_name|name|date|day|time|link|interviewer|role)\}/g, (m) => values[m] ?? "").trim();
+    const v = t.replace(/\{(first_name|name|date_full|date|day|time_short|time|link|interviewer|role)\}/g, (m) => values[m] ?? "").trim();
     return v || "-";
   });
 }

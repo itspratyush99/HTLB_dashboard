@@ -11,11 +11,13 @@ import { createClient, getCurrentProfile } from "@/lib/supabase/server";
 import { toIndianMobile } from "@/lib/naukri/clean";
 import type { Role } from "@/lib/naukri/types";
 import { aiSensyKeySet, sendAiSensy } from "@/lib/whatsapp/aisensy";
+import { campaignMedia, mediaUrlProblem } from "@/lib/whatsapp/campaigns";
 import { dayScheduleKeySet } from "@/lib/oneone/dayschedule";
 import { sessionParams } from "@/lib/oneone/plan";
 import { readOneOne, type OneOneSettings } from "@/lib/oneone/settings";
 import { fetchSheetValues, sheetUrlSet } from "@/lib/oneone/sheet";
 import { bookOne, loadContext, runSync, serviceClient, type SyncSummary } from "@/lib/oneone/sync";
+import { importWindow } from "@/lib/oneone/import";
 
 type Fail = { ok: false; error: string };
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
@@ -97,6 +99,10 @@ export async function saveOneOneSettings(input: OneOneSettings): Promise<{ ok: t
   const me = await getCurrentProfile();
   if (!me?.is_admin) return { ok: false, error: "Only admins can change the 1:1 settings." };
   const clean = readOneOne(input);
+  for (const role of ["HOS", "ZBM"] as const) {
+    const bad = mediaUrlProblem(clean.campaigns[role].mediaUrl);
+    if (bad) return { ok: false, error: `The ${role} header image link ${bad}.` };
+  }
   const supabase = await createClient();
   const { error } = await supabase.from("app_settings").upsert({ key: "oneone", value: clean });
   if (error) return { ok: false, error: error.message };
@@ -124,7 +130,7 @@ export async function saveHosts(input: { id: number; dayschedule_user_id: number
 }
 
 /** Sends the role's 1:1 template to one number, with sample values (tomorrow 11 AM, a sample link). */
-export async function sendOneOneTest(input: { role: Role; mobile: string }): Promise<{ ok: true; to: string } | Fail> {
+export async function sendOneOneTest(input: { role: Role; mobile: string; rebook?: boolean }): Promise<{ ok: true; to: string } | Fail> {
   const me = await fullMember();
   if (!me) return { ok: false, error: "Only full team members can send tests." };
   if (!aiSensyKeySet()) return { ok: false, error: "AISENSY_API_KEY is missing in Vercel." };
@@ -134,11 +140,12 @@ export async function sendOneOneTest(input: { role: Role; mobile: string }): Pro
   const supabase = await createClient();
   const { data } = await supabase.from("app_settings").select("value").eq("key", "oneone").maybeSingle();
   const camp = readOneOne(data?.value).campaigns[input.role];
-  if (!camp.campaign) return { ok: false, error: "Save the AI Sensy campaign name first." };
+  const campaignName = input.rebook ? camp.rebookCampaign : camp.campaign;
+  if (!campaignName) return { ok: false, error: "Save the AI Sensy campaign name first." };
   const start = new Date(Date.now() + 86_400_000);
   start.setUTCHours(5, 30, 0, 0); // 11:00 IST tomorrow
   const params = sessionParams(camp.params, { name: me.full_name, start, link: "https://zoom.us/j/0000000000", interviewer: "Parul", role: input.role });
-  const r = await sendAiSensy({ campaignName: camp.campaign, destination: `91${mobile}`, userName: me.full_name, templateParams: params, source: "HTLB Tracker test" });
+  const r = await sendAiSensy({ campaignName, destination: `91${mobile}`, userName: me.full_name, templateParams: params, media: campaignMedia(camp), source: "HTLB Tracker test" });
   return r.ok ? { ok: true, to: `+91 ${mobile}` } : { ok: false, error: r.error };
 }
 
@@ -157,4 +164,28 @@ export async function setAutoBook(input: { id: number; on: boolean }): Promise<{
   revalidatePath("/one-one");
   revalidatePath("/settings");
   return { ok: true, name: iv.name as string };
+}
+
+/**
+ * Admins: brings every 1:1 session on Day.Schedule between two dates into the tracker (history included).
+ * Does one part per call (about 40 seconds); the page calls again with the offset until done.
+ */
+export async function importDayScheduleHistory(input: { from: string; to: string; offset: number }): Promise<
+  { ok: true; done: boolean; offset: number; summary: { seen: number; added: number; updated: number; movedToAligned: number; notInTracker: { name: string; role: string | null; at: string }[]; errors: string[] } } | Fail
+> {
+  const me = await getCurrentProfile();
+  if (!me?.is_admin) return { ok: false, error: "Only admins can import from Day.Schedule." };
+  const DATE = /^\d{4}-\d{2}-\d{2}$/;
+  if (!DATE.test(input.from ?? "") || !DATE.test(input.to ?? "") || input.from > input.to) return { ok: false, error: "Choose a valid date range." };
+  if (!dayScheduleKeySet()) return { ok: false, error: "DAYSCHEDULE_API_KEY is missing in Vercel." };
+  const db = serviceClient();
+  if (!db) return { ok: false, error: "SUPABASE_SERVICE_ROLE_KEY is missing in Vercel." };
+  try {
+    const ctx = await loadContext(db);
+    const r = await importWindow(ctx, { start: input.from, end: input.to, offset: Math.max(0, Math.floor(input.offset || 0)), deadline: Date.now() + 40_000 });
+    revalidatePath("/one-one");
+    return { ok: true, done: r.done, offset: r.offset, summary: r.out };
+  } catch (e) {
+    return { ok: false, error: e instanceof Error ? e.message : String(e) };
+  }
 }

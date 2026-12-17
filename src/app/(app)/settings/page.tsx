@@ -11,6 +11,8 @@ import { sheetUrlSet } from "@/lib/oneone/sheet";
 
 export const metadata = { title: "Settings" };
 export const dynamic = "force-dynamic";
+// Sync now, Rebook and the Day.Schedule import call outside services.
+export const maxDuration = 60;
 
 export default async function SettingsPage({ searchParams }: { searchParams: Promise<{ tab?: string }> }) {
   const { tab } = await searchParams;

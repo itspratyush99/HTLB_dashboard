@@ -54,5 +54,6 @@ export async function POST(request: NextRequest) {
     whatsapp: summary.whatsapp,
     bookingOff: summary.bookingOff,
     noSlot: summary.noSlot,
+    dayschedule: summary.dsImport ? { added: summary.dsImport.added, updated: summary.dsImport.updated, notInTracker: summary.dsImport.notInTracker } : undefined,
   });
 }
