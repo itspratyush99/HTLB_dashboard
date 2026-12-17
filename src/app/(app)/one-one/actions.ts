@@ -17,6 +17,7 @@ import { sessionParams } from "@/lib/oneone/plan";
 import { readOneOne, type OneOneSettings } from "@/lib/oneone/settings";
 import { fetchSheetValues, sheetUrlSet } from "@/lib/oneone/sheet";
 import { bookOne, loadContext, runSync, serviceClient, type SyncSummary } from "@/lib/oneone/sync";
+import { importWindow } from "@/lib/oneone/import";
 
 type Fail = { ok: false; error: string };
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
@@ -163,4 +164,28 @@ export async function setAutoBook(input: { id: number; on: boolean }): Promise<{
   revalidatePath("/one-one");
   revalidatePath("/settings");
   return { ok: true, name: iv.name as string };
+}
+
+/**
+ * Admins: brings every 1:1 session on Day.Schedule between two dates into the tracker (history included).
+ * Does one part per call (about 40 seconds); the page calls again with the offset until done.
+ */
+export async function importDayScheduleHistory(input: { from: string; to: string; offset: number }): Promise<
+  { ok: true; done: boolean; offset: number; summary: { seen: number; added: number; updated: number; movedToAligned: number; notInTracker: { name: string; role: string | null; at: string }[]; errors: string[] } } | Fail
+> {
+  const me = await getCurrentProfile();
+  if (!me?.is_admin) return { ok: false, error: "Only admins can import from Day.Schedule." };
+  const DATE = /^\d{4}-\d{2}-\d{2}$/;
+  if (!DATE.test(input.from ?? "") || !DATE.test(input.to ?? "") || input.from > input.to) return { ok: false, error: "Choose a valid date range." };
+  if (!dayScheduleKeySet()) return { ok: false, error: "DAYSCHEDULE_API_KEY is missing in Vercel." };
+  const db = serviceClient();
+  if (!db) return { ok: false, error: "SUPABASE_SERVICE_ROLE_KEY is missing in Vercel." };
+  try {
+    const ctx = await loadContext(db);
+    const r = await importWindow(ctx, { start: input.from, end: input.to, offset: Math.max(0, Math.floor(input.offset || 0)), deadline: Date.now() + 40_000 });
+    revalidatePath("/one-one");
+    return { ok: true, done: r.done, offset: r.offset, summary: r.out };
+  } catch (e) {
+    return { ok: false, error: e instanceof Error ? e.message : String(e) };
+  }
 }

@@ -61,6 +61,7 @@ export interface OneOneRun {
     noEmail?: { name: string; role: string; percentage: number | null }[];
     tests?: Record<string, { moved: number; added: number; error?: string }>;
     whatsapp?: { sent: number; failed: number; waiting: number; held?: string };
+    dsImport?: { seen: number; added: number; updated: number; movedToAligned: number; notInTracker: number; notInTrackerNames: string[]; errors: string[] };
   };
 }
 
@@ -86,6 +87,8 @@ export function OneOneView(props: {
   setupMissing: boolean;
   numbers: OneOneNumbers | null;
   runs: OneOneRun[];
+  /** Candidates already past 1:1 Aligned: their earlier sessions don't wait for a button. */
+  movedOn: string[];
   /** Admins only: who gets new automatic bookings. */
   autoBook: AutoBookHost[] | null;
   status: { bookingOn: boolean; whatsappOn: boolean; dayScheduleKey: boolean; sheetUrl: boolean; serviceKey: boolean };
@@ -103,19 +106,21 @@ export function OneOneView(props: {
 
   const now = Date.now();
   const today = dayKey(new Date().toISOString());
+  const movedOn = useMemo(() => new Set(props.movedOn), [props.movedOn]);
   const { waiting, days } = useMemo(() => {
     const waiting: OneOneSession[] = [];
     const byDay = new Map<string, OneOneSession[]>();
     for (const s of sessions) {
       const k = dayKey(s.start_at);
       if (k < today) {
-        if (!s.outcome) waiting.push(s); // earlier days: only the ones still without an outcome
+        // Earlier days: only the ones still without an outcome, for people not moved on since.
+        if (!s.outcome && !movedOn.has(s.candidate_id)) waiting.push(s);
         continue;
       }
       byDay.set(k, [...(byDay.get(k) ?? []), s]);
     }
     return { waiting, days: [...byDay.entries()].sort(([a], [b]) => a.localeCompare(b)) };
-  }, [sessions, today]);
+  }, [sessions, today, movedOn]);
 
   async function mark(s: OneOneSession, outcome: OneOneSession["outcome"]) {
     setBusy(s.id);
@@ -550,6 +555,7 @@ function Runs({ runs }: { runs: OneOneRun[] }) {
               <p className="mt-1 text-xs text-muted-foreground">
                 {[
                   tests || null,
+                  s.dsImport ? `Day.Schedule: ${s.dsImport.added} new, ${s.dsImport.updated} updated${s.dsImport.movedToAligned ? `, ${s.dsImport.movedToAligned} moved to 1:1 Aligned` : ""}${s.dsImport.notInTracker ? `, ${s.dsImport.notInTracker} not in the tracker (${s.dsImport.notInTrackerNames.slice(0, 5).join(", ")})` : ""}${s.dsImport.errors.length ? ` (${s.dsImport.errors[0]})` : ""}` : null,
                   `${s.booked?.length ?? 0} booked`,
                   s.bookingErrors?.length ? `${s.bookingErrors.length} failed: ${s.bookingErrors.map((e) => `${e.name} (${e.error})`).join("; ")}` : null,
                   s.plan?.noEmail ? `${s.plan.noEmail} without email: ${(s.noEmail ?? []).slice(0, 8).map((x) => x.name).join(", ")}${(s.noEmail?.length ?? 0) > 8 ? "…" : ""}` : null,

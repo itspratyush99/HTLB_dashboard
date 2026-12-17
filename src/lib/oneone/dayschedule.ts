@@ -19,7 +19,7 @@ export interface DsBooking {
   end_at?: string;
   status?: string;
   location?: { join_url?: string | null } | null;
-  invitees?: { email?: string | null; name?: string }[];
+  invitees?: { email?: string | null; name?: string; phone?: string | null }[];
 }
 
 function hide(text: string) {
@@ -78,6 +78,12 @@ const listOf = (r: unknown): DsBooking[] => {
 /** Bookings with this invitee email from `since` (YYYY-MM-DD) on. */
 export async function findBookingsByEmail(email: string, since: string): Promise<DsBooking[]> {
   const r = await call<unknown>("GET", "/bookings", { email, start_at: since, limit: 20 });
+  return listOf(r);
+}
+
+/** One page of bookings that start between two dates (YYYY-MM-DD), any status. */
+export async function listBookings(a: { start: string; end: string; offset: number; limit: number }): Promise<DsBooking[]> {
+  const r = await call<unknown>("GET", "/bookings", { start_at: a.start, end_at: a.end, offset: a.offset, limit: a.limit });
   return listOf(r);
 }
 

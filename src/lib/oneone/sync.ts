@@ -18,6 +18,7 @@ import { campaignMedia } from "@/lib/whatsapp/campaigns";
 import { createBooking, dayScheduleKeySet, findBookingsByEmail, getAvailability, getBooking, hostOf, isOneOneBooking } from "./dayschedule";
 import { canSendNow, istDate, pickSlot, planBookings, sessionParams, sheetToRoles, type Availability, type BookingPick, type ExistingSession } from "./plan";
 import { readOneOne, type OneOneSettings } from "./settings";
+import { importWindow, type ImportSummary } from "./import";
 
 const ROLES: Role[] = ["HOS", "ZBM"];
 
@@ -61,6 +62,8 @@ export interface SyncSummary {
   /** People waiting because the role's Day.Schedule event has no free slot in the next 10 days. */
   noSlot?: Partial<Record<Role, number>>;
   whatsapp: { sent: number; failed: number; waiting: number; held?: string };
+  /** Sessions on Day.Schedule (also booked by hand) brought into the tracker: from 2 days ago to 3 weeks ahead. */
+  dsImport?: Omit<ImportSummary, "notInTracker"> & { notInTracker: number; notInTrackerNames: string[] };
 }
 
 export async function loadContext(db: SupabaseClient, now = new Date()): Promise<SyncContext> {
@@ -307,6 +310,21 @@ export async function runSync(db: SupabaseClient, values: unknown[][] | null, tr
   try {
     const ctx = await loadContext(db, now);
     const picks: (BookingPick & { role: Role })[] = [];
+
+    // 0. Day.Schedule → tracker: sessions booked by hand show up too, and nobody gets booked twice.
+    if (dayScheduleKeySet()) {
+      try {
+        const r = await importWindow(ctx, {
+          start: istDate(new Date(now.getTime() - 2 * 86_400_000)),
+          end: istDate(new Date(now.getTime() + 21 * 86_400_000)),
+          deadline: started + 18_000,
+        });
+        const { notInTracker, ...rest } = r.out;
+        summary.dsImport = { ...rest, notInTracker: notInTracker.length, notInTrackerNames: notInTracker.slice(0, 20).map((x) => x.name) };
+      } catch (e) {
+        summary.dsImport = { seen: 0, added: 0, updated: 0, movedToAligned: 0, notInTracker: 0, notInTrackerNames: [], errors: [e instanceof Error ? e.message : String(e)] };
+      }
+    }
 
     if (values) {
       const split = sheetToRoles(values);
