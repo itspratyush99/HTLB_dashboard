@@ -186,6 +186,8 @@ export function planBookings(args: {
 // ---- Slots ----------------------------------------------------------------------------------------
 
 export interface Availability {
+  /** Session length in minutes (Day.Schedule sends it with the slots). */
+  duration?: number;
   slots: { date: string; hours: { time: string; available?: number; users?: number[] }[] }[];
 }
 

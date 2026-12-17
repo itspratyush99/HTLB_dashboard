@@ -162,7 +162,7 @@ export async function bookOne(ctx: SyncContext, t: BookTarget): Promise<{ ok: tr
         break;
       }
       try {
-        const b = await createBooking({ resourceId: ctx.settings.resources[t.role], hostUserId: slot.userId, start: slot.time, name: t.name, email: t.email, phone: t.phone });
+        const b = await createBooking({ resourceId: ctx.settings.resources[t.role], hostUserId: slot.userId, start: slot.time, minutes: Number(avail.duration) || 10, name: t.name, email: t.email, phone: t.phone });
         booking = {
           id: Number(b.booking_id),
           start: new Date(b.start_at ?? slot.start),
@@ -416,6 +416,11 @@ export async function runSync(db: SupabaseClient, values: unknown[][] | null, tr
         if (full.has(p.role)) {
           summary.noSlot = { ...summary.noSlot, [p.role]: (summary.noSlot?.[p.role] ?? 0) + 1 };
           continue;
+        }
+        // Day.Schedule refusing every booking means something is wrong for all: stop, don't hammer it.
+        if (summary.bookingErrors.length >= 3 && !summary.booked.length) {
+          summary.bookingOff = "Stopped booking: Day.Schedule refused 3 in a row (see the errors).";
+          break;
         }
         if (n >= ctx.settings.maxPerRun || Date.now() > deadline) {
           summary.more = true;
