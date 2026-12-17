@@ -11,6 +11,7 @@ import { createClient, getCurrentProfile } from "@/lib/supabase/server";
 import { toIndianMobile } from "@/lib/naukri/clean";
 import type { Role } from "@/lib/naukri/types";
 import { aiSensyKeySet, sendAiSensy } from "@/lib/whatsapp/aisensy";
+import { campaignMedia, mediaUrlProblem } from "@/lib/whatsapp/campaigns";
 import { dayScheduleKeySet } from "@/lib/oneone/dayschedule";
 import { sessionParams } from "@/lib/oneone/plan";
 import { readOneOne, type OneOneSettings } from "@/lib/oneone/settings";
@@ -97,6 +98,10 @@ export async function saveOneOneSettings(input: OneOneSettings): Promise<{ ok: t
   const me = await getCurrentProfile();
   if (!me?.is_admin) return { ok: false, error: "Only admins can change the 1:1 settings." };
   const clean = readOneOne(input);
+  for (const role of ["HOS", "ZBM"] as const) {
+    const bad = mediaUrlProblem(clean.campaigns[role].mediaUrl);
+    if (bad) return { ok: false, error: `The ${role} header image link ${bad}.` };
+  }
   const supabase = await createClient();
   const { error } = await supabase.from("app_settings").upsert({ key: "oneone", value: clean });
   if (error) return { ok: false, error: error.message };
@@ -124,7 +129,7 @@ export async function saveHosts(input: { id: number; dayschedule_user_id: number
 }
 
 /** Sends the role's 1:1 template to one number, with sample values (tomorrow 11 AM, a sample link). */
-export async function sendOneOneTest(input: { role: Role; mobile: string }): Promise<{ ok: true; to: string } | Fail> {
+export async function sendOneOneTest(input: { role: Role; mobile: string; rebook?: boolean }): Promise<{ ok: true; to: string } | Fail> {
   const me = await fullMember();
   if (!me) return { ok: false, error: "Only full team members can send tests." };
   if (!aiSensyKeySet()) return { ok: false, error: "AISENSY_API_KEY is missing in Vercel." };
@@ -134,11 +139,12 @@ export async function sendOneOneTest(input: { role: Role; mobile: string }): Pro
   const supabase = await createClient();
   const { data } = await supabase.from("app_settings").select("value").eq("key", "oneone").maybeSingle();
   const camp = readOneOne(data?.value).campaigns[input.role];
-  if (!camp.campaign) return { ok: false, error: "Save the AI Sensy campaign name first." };
+  const campaignName = input.rebook ? camp.rebookCampaign : camp.campaign;
+  if (!campaignName) return { ok: false, error: "Save the AI Sensy campaign name first." };
   const start = new Date(Date.now() + 86_400_000);
   start.setUTCHours(5, 30, 0, 0); // 11:00 IST tomorrow
   const params = sessionParams(camp.params, { name: me.full_name, start, link: "https://zoom.us/j/0000000000", interviewer: "Parul", role: input.role });
-  const r = await sendAiSensy({ campaignName: camp.campaign, destination: `91${mobile}`, userName: me.full_name, templateParams: params, source: "HTLB Tracker test" });
+  const r = await sendAiSensy({ campaignName, destination: `91${mobile}`, userName: me.full_name, templateParams: params, media: campaignMedia(camp), source: "HTLB Tracker test" });
   return r.ok ? { ok: true, to: `+91 ${mobile}` } : { ok: false, error: r.error };
 }
 
