@@ -20,6 +20,7 @@ export interface DsBooking {
   status?: string;
   location?: { join_url?: string | null } | null;
   invitees?: { email?: string | null; name?: string; phone?: string | null }[];
+  reschedules?: { rescheduled_at?: string | null }[];
 }
 
 function hide(text: string) {

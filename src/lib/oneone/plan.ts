@@ -205,14 +205,35 @@ export const istDate = (d: Date) => new Intl.DateTimeFormat("en-CA", { timeZone:
  * that day gets it (round robin). `taken` holds "time|user" already used in this run; `load` counts
  * sessions per "date|user" and is updated.
  */
-export function pickSlot(avail: Availability, opts: { notBefore: Date; taken: Set<string>; load: Map<string, number>; hosts?: Set<number> }): PickedSlot | null {
+export function pickSlot(
+  avail: Availability,
+  opts: {
+    notBefore: Date;
+    taken: Set<string>;
+    load: Map<string, number>;
+    hosts?: Set<number>;
+    allowed?: (user: number, start: Date) => boolean;
+    /** Session length: a host can't have two sessions overlapping (default 10 minutes). */
+    minutes?: number;
+  },
+): PickedSlot | null {
+  const len = (opts.minutes ?? 10) * 60_000;
+  const busy = (at: number, u: number) => {
+    for (const k of opts.taken) {
+      const [t, user] = k.split("|").map(Number);
+      if (user === u && Math.abs(t - at) < len) return true;
+    }
+    return false;
+  };
   const hours = avail.slots
     .flatMap((d) => d.hours ?? [])
     .map((h) => ({ ...h, at: Date.parse(h.time) }))
     .filter((h) => Number.isFinite(h.at) && h.at >= opts.notBefore.getTime())
     .sort((a, b) => a.at - b.at);
   for (const h of hours) {
-    const users = (h.users ?? []).filter((u) => (!opts.hosts || opts.hosts.has(u)) && !opts.taken.has(`${h.at}|${u}`));
+    const users = (h.users ?? []).filter(
+      (u) => (!opts.hosts || opts.hosts.has(u)) && !busy(h.at, u) && (!opts.allowed || opts.allowed(u, new Date(h.at))),
+    );
     if (!users.length) continue;
     const day = istDate(new Date(h.at));
     const pick = [...users].sort((a, b) => (opts.load.get(`${day}|${a}`) ?? 0) - (opts.load.get(`${day}|${b}`) ?? 0) || a - b)[0];
