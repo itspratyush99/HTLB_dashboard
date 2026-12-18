@@ -183,7 +183,7 @@ export async function importDayScheduleHistory(input: { from: string; to: string
   const db = serviceClient();
   if (!db) return { ok: false, error: "SUPABASE_SERVICE_ROLE_KEY is missing in Vercel." };
   try {
-    const ctx = await loadContext(db);
+    const ctx = { ...(await loadContext(db)), importPast: true };
     const r = await importWindow(ctx, { start: input.from, end: input.to, offset: Math.max(0, Math.floor(input.offset || 0)), deadline: Date.now() + 40_000 });
     revalidatePath("/one-one");
     return { ok: true, done: r.done, offset: r.offset, summary: r.out };

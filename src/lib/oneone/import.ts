@@ -122,10 +122,14 @@ export async function importBookings(
   // The list may leave out the invitee: fetch those bookings in full.
   const full: DsBooking[] = await mapLimit(ones, 6, async (b) => {
     // Already in the tracker: no need for the invitee (it's only used to find the candidate).
+    // Earlier sessions not in the tracker (history) aren't fetched on every run: the admin
+    // history import in Settings → 1:1 brings those in. This keeps each sync quick enough to
+    // reach the later pages, so moved sessions are always seen.
     if (
       known.has(Number(b.booking_id)) ||
       b.invitees?.[0]?.email ||
-      b.invitees?.[0]?.phone
+      b.invitees?.[0]?.phone ||
+      (!ctx.importPast && Date.parse(b.start_at) < Date.now())
     )
       return b;
     try {
