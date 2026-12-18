@@ -18,6 +18,7 @@ import { readOneOne, type OneOneSettings } from "@/lib/oneone/settings";
 import { fetchSheetValues, sheetUrlSet } from "@/lib/oneone/sheet";
 import { bookOne, loadContext, runSync, serviceClient, type SyncSummary } from "@/lib/oneone/sync";
 import { importWindow } from "@/lib/oneone/import";
+import { HOURS_KEY, readHours, type WorkingHours } from "@/lib/oneone/hours";
 
 type Fail = { ok: false; error: string };
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
@@ -188,4 +189,17 @@ export async function importDayScheduleHistory(input: { from: string; to: string
   } catch (e) {
     return { ok: false, error: e instanceof Error ? e.message : String(e) };
   }
+}
+
+/** Admins: when each interviewer takes 1:1s (weekly hours, breaks, date exceptions). */
+export async function saveWorkingHours(input: WorkingHours): Promise<{ ok: true } | Fail> {
+  const me = await getCurrentProfile();
+  if (!me?.is_admin) return { ok: false, error: "Only admins can change working hours." };
+  const supabase = await createClient();
+  const { data: ivs } = await supabase.from("interviewers").select("id, name");
+  const clean = readHours(input, (ivs ?? []) as { id: number; name: string }[]);
+  const { error } = await supabase.from("app_settings").upsert({ key: HOURS_KEY, value: clean });
+  if (error) return { ok: false, error: error.message };
+  revalidatePath("/one-one");
+  return { ok: true };
 }

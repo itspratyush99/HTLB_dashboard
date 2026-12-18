@@ -82,7 +82,7 @@ export async function importBookings(
   const { data: existing } = await db
     .from("one_one_sessions")
     .select(
-      "id, dayschedule_booking_id, outcome, interviewer_id, dayschedule_user_id, start_at, end_at, join_url, canceled",
+      "id, dayschedule_booking_id, outcome, interviewer_id, dayschedule_user_id, start_at, end_at, join_url, canceled, whatsapp_status",
     )
     .in("dayschedule_booking_id", ids);
   type Known = {
@@ -94,6 +94,7 @@ export async function importBookings(
     end_at: string | null;
     join_url: string | null;
     canceled: boolean;
+    whatsapp_status: string;
   };
   const known = new Map(
     (existing ?? []).map((e) => [Number(e.dayschedule_booking_id), e as Known]),
@@ -235,6 +236,14 @@ export async function importBookings(
             ...common,
             ...(noShow && !k.outcome
               ? { outcome: "no_show", outcome_at: new Date().toISOString() }
+              : {}),
+            // Moved to another time on Day.Schedule after the WhatsApp went out: send it again with
+            // the new date and time (only for upcoming sessions the tracker messaged).
+            ...(k.whatsapp_status === "sent" &&
+            !canceled &&
+            Date.parse(common.start_at) !== Date.parse(k.start_at) &&
+            Date.parse(common.start_at) > now
+              ? { whatsapp_status: "waiting", whatsapp_sent_at: null, whatsapp_error: null }
               : {}),
           })
           .eq("id", k.id);

@@ -3,6 +3,7 @@ import type { Interviewer, Stage } from "@/lib/candidates/types";
 import { PageHeader } from "@/components/page-header";
 import { OneOneView, type AutoBookHost, type OneOneSession, type OneOneNumbers, type OneOneRun } from "@/components/oneone/oneone-view";
 import { readOneOne } from "@/lib/oneone/settings";
+import { HOURS_KEY, readHours } from "@/lib/oneone/hours";
 import { dayScheduleKeySet } from "@/lib/oneone/dayschedule";
 import { sheetUrlSet } from "@/lib/oneone/sheet";
 
@@ -21,12 +22,14 @@ export default async function OneOnePage({ searchParams }: { searchParams: Promi
   const profile = await getCurrentProfile();
   const viewer = toViewer(profile);
 
-  const [mine, stages, interviewers, settings] = await Promise.all([
+  const [mine, stages, interviewers, settings, hoursRow] = await Promise.all([
     supabase.rpc("my_one_one_interviewer"),
     supabase.from("stages").select("id, name, color, position, requires_interviewer").order("position"),
     supabase.from("interviewers").select("id, name, color, is_active").order("name"),
     supabase.from("app_settings").select("value").eq("key", "oneone").maybeSingle(),
+    supabase.from("app_settings").select("value").eq("key", HOURS_KEY).maybeSingle(),
   ]);
+  const hours = readHours(hoursRow.data?.value, (interviewers.data ?? []) as { id: number; name: string }[]);
   const setupMissing = !!mine.error;
   const myInterviewer = (mine.data as number | null) ?? null;
 
@@ -94,6 +97,7 @@ export default async function OneOnePage({ searchParams }: { searchParams: Promi
         sessions={sessions}
         stages={stageList}
         movedOn={movedOn}
+        hours={hours}
         interviewers={(interviewers.data ?? []) as Interviewer[]}
         viewer={viewer}
         filter={filter}

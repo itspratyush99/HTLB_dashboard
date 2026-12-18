@@ -18,6 +18,7 @@ import { campaignMedia } from "@/lib/whatsapp/campaigns";
 import { createBooking, dayScheduleKeySet, findBookingsByEmail, getAvailability, getBooking, hostOf, isOneOneBooking } from "./dayschedule";
 import { canSendNow, istDate, pickSlot, planBookings, sessionParams, sheetToRoles, type Availability, type BookingPick, type ExistingSession } from "./plan";
 import { readOneOne, type OneOneSettings } from "./settings";
+import { fitsHours, HOURS_KEY, readHours, type WorkingHours } from "./hours";
 import { importWindow, type ImportSummary } from "./import";
 
 const ROLES: Role[] = ["HOS", "ZBM"];
@@ -46,6 +47,8 @@ export interface SyncContext {
   taken: Set<string>;
   load: Map<string, number>;
   now: Date;
+  /** When each interviewer takes sessions (1:1 Aligned tab → Working hours). */
+  hours: WorkingHours;
 }
 
 export interface SyncSummary {
@@ -67,10 +70,11 @@ export interface SyncSummary {
 }
 
 export async function loadContext(db: SupabaseClient, now = new Date()): Promise<SyncContext> {
-  const [settings, ivs, stage] = await Promise.all([
+  const [settings, ivs, stage, hours] = await Promise.all([
     db.from("app_settings").select("value").eq("key", "oneone").maybeSingle(),
     db.from("interviewers").select("id, name, dayschedule_user_id, is_active, auto_book").order("id"),
     db.from("app_settings").select("value").eq("key", "oneone_aligned_stage_id").maybeSingle(),
+    db.from("app_settings").select("value").eq("key", HOURS_KEY).maybeSingle(),
   ]);
   if (ivs.error) throw new Error(`Couldn't read interviewers: ${ivs.error.message}. Has 0020_one_one.sql been run?`);
   let aligned = Number(stage.data?.value) || null;
@@ -87,6 +91,7 @@ export async function loadContext(db: SupabaseClient, now = new Date()): Promise
     taken: new Set(),
     load: new Map(),
     now,
+    hours: readHours(hours.data?.value, (ivs.data ?? []) as Interviewer[]),
   };
 }
 
@@ -156,9 +161,21 @@ export async function bookOne(ctx: SyncContext, t: BookTarget): Promise<{ ok: tr
     if (!hosts.size) return { ok: false, error: "No interviewer is switched on for automatic 1:1s (admins: 1:1 Aligned tab or Settings → 1:1).", noSlot: true };
     let lastError = "";
     for (let attempt = 0; attempt < 2 && !booking; attempt++) {
-      const slot = pickSlot(avail, { notBefore, taken: ctx.taken, load: ctx.load, hosts });
+      const minutes = Number(avail.duration) || 10;
+      const slot = pickSlot(avail, {
+        notBefore,
+        taken: ctx.taken,
+        load: ctx.load,
+        hosts,
+        minutes,
+        // Only inside that interviewer's working hours, never in a break.
+        allowed: (user, start) => {
+          const iv = interviewerFor(ctx, user);
+          return !!iv && fitsHours(ctx.hours.hosts[String(iv.id)], start, minutes);
+        },
+      });
       if (!slot) {
-        if (!lastError) return { ok: false, error: "No free slot in the next 10 days.", noSlot: true };
+        if (!lastError) return { ok: false, error: "No free slot in the working hours in the next 10 days.", noSlot: true };
         break;
       }
       try {

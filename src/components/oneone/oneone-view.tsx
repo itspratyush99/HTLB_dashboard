@@ -11,6 +11,8 @@ import { CandidateDrawer } from "@/components/candidates/candidate-drawer";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { cn } from "@/lib/utils";
+import { fitsHours, type WorkingHours } from "@/lib/oneone/hours";
+import { WorkingHoursPanel } from "./working-hours";
 
 export interface OneOneSession {
   id: string;
@@ -87,6 +89,8 @@ export function OneOneView(props: {
   setupMissing: boolean;
   numbers: OneOneNumbers | null;
   runs: OneOneRun[];
+  /** When each interviewer takes sessions (sessions outside them get a warning). */
+  hours: WorkingHours;
   /** Candidates already past 1:1 Aligned: their earlier sessions don't wait for a button. */
   movedOn: string[];
   /** Admins only: who gets new automatic bookings. */
@@ -231,6 +235,7 @@ export function OneOneView(props: {
       )}
 
       {viewer.isAdmin && props.autoBook && tab === "sessions" && <AutoBookPanel hosts={props.autoBook} />}
+      {viewer.isAdmin && props.autoBook && tab === "sessions" && <WorkingHoursPanel hours={props.hours} interviewers={props.autoBook} />}
 
       {tab === "numbers" && props.numbers ? (
         <Numbers numbers={props.numbers} interviewers={interviewers} />
@@ -270,6 +275,7 @@ export function OneOneView(props: {
                     onMark={mark}
                     onRebook={doRebook}
                     onOpen={setDrawerId}
+                    outside={!s.outcome && new Date(s.start_at).getTime() > now && s.interviewer_id !== null && !fitsHours(props.hours.hosts[String(s.interviewer_id)], new Date(s.start_at), s.end_at ? Math.round((Date.parse(s.end_at) - Date.parse(s.start_at)) / 60000) : 10)}
                   />
                 ))}
               </DaySection>
@@ -355,8 +361,10 @@ function Row({
   onMark,
   onRebook,
   onOpen,
+  outside,
 }: {
   s: OneOneSession;
+  outside?: boolean;
   past: boolean;
   showDate?: boolean;
   showInterviewer: boolean;
@@ -389,6 +397,11 @@ function Row({
           <Badge>{s.role}</Badge>
           {s.test_percentage !== null && <span className="text-xs text-muted-foreground">{Math.round(Number(s.test_percentage))}%</span>}
           {s.source === "rebook" && <Badge color="#7c3aed">Rebooked</Badge>}
+          {outside && (
+            <span title="Outside this interviewer's working hours or in a break. Move it on Day.Schedule; the tracker follows." className="inline-flex">
+              <Badge color="#dc2626">Outside hours</Badge>
+            </span>
+          )}
           {showInterviewer && <Badge color={ivColor(s.interviewer_id)}>{ivName(s.interviewer_id)}</Badge>}
           <span title={wa.label} className={cn("inline-flex", wa.cls)}>
             <MessageCircle className="size-3.5" />
