@@ -9,7 +9,8 @@
  */
 import "server-only";
 import type { SupabaseClient } from "@supabase/supabase-js";
-import { listBookings, rescheduleBooking } from "./dayschedule";
+import { listBookings, rescheduleBooking, type DsBooking } from "./dayschedule";
+import { importBookings } from "./import";
 import { fitsHours, hasHours, hoursOn, istParts, toMin, type HostHours, type WorkingHours } from "./hours";
 import { istDate } from "./plan";
 import { loadContext, sendWaiting } from "./sync";
@@ -72,12 +73,9 @@ interface SessionRow {
 const minutesOf = (s: { start_at: string; end_at: string | null }) =>
   s.end_at ? Math.max(5, Math.round((Date.parse(s.end_at) - Date.parse(s.start_at)) / 60_000)) : 10;
 
-/** Upcoming sessions outside the hours, each with the time it would move to. Reads Day.Schedule too, so other bookings of the host are never double-booked. */
-export async function planRealign(db: SupabaseClient, now = new Date()): Promise<{ items: RealignItem[]; hours: WorkingHours }> {
-  const ctx = await loadContext(db, now);
-  // Never moved to a time less than 2 hours away (or the booking lead time, if longer).
-  const notBefore = new Date(now.getTime() + Math.max(120, ctx.settings.leadMinutes || 0) * 60_000);
-  const soonest = new Date(now.getTime() + 30 * 60_000);
+type Busy = Map<number, { start: number; end: number }[]>;
+
+async function upcomingRows(db: SupabaseClient, now: Date): Promise<SessionRow[]> {
   const { data, error } = await db
     .from("one_one_sessions")
     .select("id, candidate_name, role, interviewer_id, dayschedule_user_id, dayschedule_booking_id, start_at, end_at")
@@ -87,35 +85,63 @@ export async function planRealign(db: SupabaseClient, now = new Date()): Promise
     .order("start_at")
     .limit(1000);
   if (error) throw new Error(error.message);
-  const rows = (data ?? []) as SessionRow[];
+  return (data ?? []) as SessionRow[];
+}
+
+/**
+ * Upcoming sessions outside the hours, each with the time it would move to. Reads Day.Schedule first:
+ * sessions moved there (by hand or otherwise) get their real time in the tracker before anything is
+ * judged, and every other booking of the host counts as busy, so nobody is double-booked.
+ */
+export async function planRealign(db: SupabaseClient, now = new Date()): Promise<{ items: RealignItem[]; hours: WorkingHours; busy: Busy; notBefore: Date }> {
+  const ctx = await loadContext(db, now);
+  // Never moved to a time less than 2 hours away (or the booking lead time, if longer).
+  const notBefore = new Date(now.getTime() + Math.max(120, ctx.settings.leadMinutes || 0) * 60_000);
+  const soonest = new Date(now.getTime() + 30 * 60_000);
+
+  const ds: DsBooking[] = [];
+  const end = istDate(new Date(now.getTime() + (LOOKAHEAD_DAYS + 1) * DAY));
+  for (let offset = 0; offset < 2000; offset += 100) {
+    const page = await listBookings({ start: istDate(now), end, offset, limit: 100 });
+    ds.push(...page);
+    if (page.length < 100) break;
+  }
+  const dsById = new Map(ds.map((b) => [Number(b.booking_id), b]));
+
+  // Bring the tracker up to date with Day.Schedule (times, cancellations) for its upcoming sessions.
+  let rows = await upcomingRows(db, now);
+  const stale = rows
+    .map((r) => dsById.get(Number(r.dayschedule_booking_id)))
+    .filter((b): b is DsBooking => !!b)
+    .filter((b) => {
+      const r = rows.find((x) => Number(x.dayschedule_booking_id) === Number(b.booking_id))!;
+      return Date.parse(b.start_at) !== Date.parse(r.start_at) || /cancel/i.test(b.status ?? "");
+    });
+  if (stale.length) {
+    await importBookings(ctx, stale);
+    rows = await upcomingRows(db, now);
+  }
 
   const outside = rows.filter((s) => {
     const h = s.interviewer_id !== null ? ctx.hours.hosts[String(s.interviewer_id)] : undefined;
     return hasHours(h) && Date.parse(s.start_at) > soonest.getTime() && !fitsHours(h, new Date(s.start_at), minutesOf(s));
   });
-  const moving = new Set(outside.map((s) => s.id));
   const movingBookings = new Set(outside.map((s) => Number(s.dayschedule_booking_id)).filter(Boolean));
+  const moving = new Set(outside.map((s) => s.id));
 
-  // Busy times per Day.Schedule host: tracker sessions that stay, plus everything else on Day.Schedule.
-  const busy = new Map<number, { start: number; end: number }[]>();
+  // Busy times per Day.Schedule host: everything on Day.Schedule, plus tracker sessions not there.
+  const busy: Busy = new Map();
   const add = (user: number | null | undefined, startIso: string, endIso: string | null | undefined, minutes = 10) => {
     if (!user) return;
     const start = Date.parse(startIso);
-    const end = endIso ? Date.parse(endIso) : start + minutes * 60_000;
-    busy.set(user, [...(busy.get(user) ?? []), { start, end }]);
+    const stop = endIso ? Date.parse(endIso) : start + minutes * 60_000;
+    busy.set(user, [...(busy.get(user) ?? []), { start, end: stop }]);
   };
-  for (const s of rows) if (!moving.has(s.id)) add(Number(s.dayschedule_user_id), s.start_at, s.end_at);
-  if (outside.length) {
-    const end = istDate(new Date(now.getTime() + (LOOKAHEAD_DAYS + 1) * DAY));
-    for (let offset = 0; offset < 1000; offset += 100) {
-      const page = await listBookings({ start: istDate(now), end, offset, limit: 100 });
-      for (const b of page) {
-        if (b.status === "canceled" || movingBookings.has(Number(b.booking_id))) continue;
-        add(Number(b.user_id ?? b.host?.user_id), b.start_at, b.end_at);
-      }
-      if (page.length < 100) break;
-    }
+  for (const b of ds) {
+    if (/cancel/i.test(b.status ?? "") || movingBookings.has(Number(b.booking_id))) continue;
+    add(Number(b.user_id ?? b.host?.user_id), b.start_at, b.end_at);
   }
+  for (const s of rows) if (!moving.has(s.id) && !dsById.has(Number(s.dayschedule_booking_id))) add(Number(s.dayschedule_user_id), s.start_at, s.end_at);
 
   const items: RealignItem[] = [];
   for (const s of outside) {
@@ -127,7 +153,7 @@ export async function planRealign(db: SupabaseClient, now = new Date()): Promise
     if (to) busy.set(user, [...list, { start: to.getTime(), end: to.getTime() + minutes * 60_000 }]);
     items.push({ sessionId: s.id, name: s.candidate_name, role: s.role, interviewerId: s.interviewer_id!, interviewer: iv?.name ?? "—", from: s.start_at, to: to?.toISOString() ?? null, minutes });
   }
-  return { items, hours: ctx.hours };
+  return { items, hours: ctx.hours, busy, notBefore };
 }
 
 export interface RealignResult {
@@ -140,10 +166,10 @@ export interface RealignResult {
 
 /** Moves the listed sessions (all outside ones when `only` is empty), then sends the new-time WhatsApps. */
 export async function runRealign(db: SupabaseClient, only: string[] | null, deadline: number, now = new Date()): Promise<RealignResult> {
-  const { items } = await planRealign(db, now);
+  const { items, hours, busy, notBefore } = await planRealign(db, now);
   const pick = only?.length ? items.filter((i) => only.includes(i.sessionId)) : items;
   const out: RealignResult = { moved: [], failed: [], noTime: [], more: false, whatsapp: { sent: 0, failed: 0, waiting: 0 } };
-  const { data: rows } = await db.from("one_one_sessions").select("id, dayschedule_booking_id, whatsapp_status").in("id", pick.map((p) => p.sessionId).concat("00000000-0000-0000-0000-000000000000"));
+  const { data: rows } = await db.from("one_one_sessions").select("id, dayschedule_booking_id, dayschedule_user_id, whatsapp_status").in("id", pick.map((p) => p.sessionId).concat("00000000-0000-0000-0000-000000000000"));
   const byId = new Map((rows ?? []).map((r) => [r.id as string, r]));
 
   for (const it of pick) {
@@ -151,28 +177,46 @@ export async function runRealign(db: SupabaseClient, only: string[] | null, dead
       out.more = true;
       break;
     }
-    if (!it.to) {
-      out.noTime.push(it.name);
+    const row = byId.get(it.sessionId);
+    const user = Number(row?.dayschedule_user_id) || 0;
+    let to = it.to ? new Date(it.to) : null;
+    let lastError = "";
+    // Day.Schedule can refuse a time (taken, or outside its own calendar): try the next free one.
+    for (let attempt = 0; to && attempt < 8; attempt++) {
+      const end = new Date(to.getTime() + it.minutes * 60_000).toISOString();
+      try {
+        if (row?.dayschedule_booking_id) {
+          await rescheduleBooking(Number(row.dayschedule_booking_id), { start: to.toISOString(), end, reason: "The interviewer isn't available at the earlier time; moved to the next free slot." });
+        }
+        lastError = "";
+        break;
+      } catch (e) {
+        lastError = e instanceof Error ? e.message : String(e);
+        if (!/taken|not available|unavailable|another slot/i.test(lastError)) break;
+        busy.set(user, [...(busy.get(user) ?? []), { start: to.getTime(), end: to.getTime() + it.minutes * 60_000 }]);
+        to = nextFreeStart(hours.hosts[String(it.interviewerId)], busy.get(user) ?? [], notBefore, it.minutes);
+      }
+    }
+    if (!to) {
+      if (lastError) out.failed.push({ id: it.sessionId, name: it.name, error: lastError });
+      else out.noTime.push(it.name);
       continue;
     }
-    const row = byId.get(it.sessionId);
-    const end = new Date(Date.parse(it.to) + it.minutes * 60_000).toISOString();
-    try {
-      if (row?.dayschedule_booking_id) {
-        await rescheduleBooking(Number(row.dayschedule_booking_id), { start: it.to, end, reason: "The interviewer isn't available at the earlier time; moved to the next free slot." });
-      }
-      const nowIso = new Date().toISOString();
-      // Day.Schedule has emailed the new time; the WhatsApp goes again with it (unless it was never wanted).
-      const resend = row?.whatsapp_status !== "skipped";
-      const { error } = await db
-        .from("one_one_sessions")
-        .update({ start_at: it.to, end_at: end, updated_at: nowIso, ...(resend ? { whatsapp_status: "waiting", whatsapp_sent_at: null, whatsapp_error: null } : {}) })
-        .eq("id", it.sessionId);
-      if (error) throw new Error(`Moved on Day.Schedule, but the tracker didn't save it: ${error.message}`);
-      out.moved.push({ id: it.sessionId, name: it.name, from: it.from, to: it.to, interviewer: it.interviewer });
-    } catch (e) {
-      out.failed.push({ id: it.sessionId, name: it.name, error: e instanceof Error ? e.message : String(e) });
+    if (lastError) {
+      out.failed.push({ id: it.sessionId, name: it.name, error: lastError });
+      continue;
     }
+    const end = new Date(to.getTime() + it.minutes * 60_000).toISOString();
+    busy.set(user, [...(busy.get(user) ?? []), { start: to.getTime(), end: Date.parse(end) }]);
+    const nowIso = new Date().toISOString();
+    // Day.Schedule has emailed the new time; the WhatsApp goes again with it (unless it was never wanted).
+    const resend = row?.whatsapp_status !== "skipped";
+    const { error } = await db
+      .from("one_one_sessions")
+      .update({ start_at: to.toISOString(), end_at: end, updated_at: nowIso, ...(resend ? { whatsapp_status: "waiting", whatsapp_sent_at: null, whatsapp_error: null } : {}) })
+      .eq("id", it.sessionId);
+    if (error) out.failed.push({ id: it.sessionId, name: it.name, error: `Moved on Day.Schedule, but the tracker didn't save it: ${error.message}` });
+    else out.moved.push({ id: it.sessionId, name: it.name, from: it.from, to: to.toISOString(), interviewer: it.interviewer });
   }
   if (out.moved.length && Date.now() < deadline) {
     const ctx = await loadContext(db, new Date());

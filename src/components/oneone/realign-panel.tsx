@@ -61,7 +61,7 @@ export const RealignPanel = forwardRef<RealignHandle, { outsideCount: number }>(
     setMoving(false);
     (failed.length ? toast.error : toast.success)(`${moved} session${moved === 1 ? "" : "s"} moved`, {
       description: [
-        "Day.Schedule emailed the new times.",
+        moved ? "Day.Schedule emailed the new times." : "Nothing was changed.",
         wa.sent ? `${wa.sent} WhatsApp sent with the new time.` : wa.held ? `WhatsApp: ${wa.held}` : null,
         failed.length ? `Not moved: ${failed.slice(0, 3).join(" · ")}` : null,
       ]

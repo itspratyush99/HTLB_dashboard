@@ -49,6 +49,8 @@ export interface SyncContext {
   now: Date;
   /** When each interviewer takes sessions (1:1 Aligned tab → Working hours). */
   hours: WorkingHours;
+  /** History import (Settings → 1:1): also look up earlier bookings that aren't in the tracker yet. */
+  importPast?: boolean;
 }
 
 export interface SyncSummary {
