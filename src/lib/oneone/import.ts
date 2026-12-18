@@ -82,7 +82,7 @@ export async function importBookings(
   const { data: existing } = await db
     .from("one_one_sessions")
     .select(
-      "id, dayschedule_booking_id, outcome, interviewer_id, dayschedule_user_id, start_at, end_at, join_url, canceled, whatsapp_status",
+      "id, dayschedule_booking_id, outcome, interviewer_id, dayschedule_user_id, start_at, end_at, join_url, canceled, whatsapp_status, whatsapp_sent_at",
     )
     .in("dayschedule_booking_id", ids);
   type Known = {
@@ -95,6 +95,7 @@ export async function importBookings(
     join_url: string | null;
     canceled: boolean;
     whatsapp_status: string;
+    whatsapp_sent_at: string | null;
   };
   const known = new Map(
     (existing ?? []).map((e) => [Number(e.dayschedule_booking_id), e as Known]),
@@ -227,7 +228,21 @@ export async function importBookings(
     const k = known.get(Number(b.booking_id));
     if (k) {
       const setNoShow = noShow && !k.outcome;
-      if (!setNoShow && same(k, common)) {
+      // Moved on Day.Schedule after the tracker's WhatsApp went out (also when an earlier sync
+      // already saw the new time): send it again with the new date and time.
+      const lastMove = Math.max(
+        0,
+        ...(b.reschedules ?? []).map(
+          (r) => Date.parse(r.rescheduled_at ?? "") || 0,
+        ),
+      );
+      const resend =
+        k.whatsapp_status === "sent" &&
+        !canceled &&
+        Date.parse(common.start_at) > now &&
+        (Date.parse(common.start_at) !== Date.parse(k.start_at) ||
+          (lastMove > 0 && lastMove > Date.parse(k.whatsapp_sent_at ?? "")));
+      if (!setNoShow && !resend && same(k, common)) {
         out.unchanged++;
       } else {
         const { error } = await db
@@ -239,11 +254,12 @@ export async function importBookings(
               : {}),
             // Moved to another time on Day.Schedule after the WhatsApp went out: send it again with
             // the new date and time (only for upcoming sessions the tracker messaged).
-            ...(k.whatsapp_status === "sent" &&
-            !canceled &&
-            Date.parse(common.start_at) !== Date.parse(k.start_at) &&
-            Date.parse(common.start_at) > now
-              ? { whatsapp_status: "waiting", whatsapp_sent_at: null, whatsapp_error: null }
+            ...(resend
+              ? {
+                  whatsapp_status: "waiting",
+                  whatsapp_sent_at: null,
+                  whatsapp_error: null,
+                }
               : {}),
           })
           .eq("id", k.id);
