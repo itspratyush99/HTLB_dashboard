@@ -32,16 +32,16 @@ export const DAY_NAMES = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"];
 const r = (from: string, to: string): Range => ({ from, to });
 const LUNCH_BREAK = [r("15:00", "15:40")];
 
-/** What the team uses today (from Pratyush, 18 Dec 2026), until an admin changes it. */
+/** What the team uses (from Pratyush, 18 Dec 2026), until an admin changes it. Mondays off. */
 export function defaultHours(name: string): HostHours {
   const n = name.toLowerCase();
   if (n.startsWith("pratyush") || n.startsWith("lakshay")) {
     const week = r("13:30", "17:00");
-    return { days: [[], [week], [week], [week], [week], [week], [r("13:30", "14:30")]], breaks: LUNCH_BREAK, dates: {} };
+    return { days: [[r("13:00", "15:00")], [], [week], [week], [week], [week], [r("13:30", "14:30")]], breaks: LUNCH_BREAK, dates: {} };
   }
   if (n.startsWith("parul")) {
     const day = r("12:30", "17:00");
-    return { days: [[], [day], [day], [day], [day], [day], [day]], breaks: LUNCH_BREAK, dates: { "2026-12-18": [r("12:30", "15:30")] } };
+    return { days: [[day], [], [day], [day], [day], [day], [day]], breaks: LUNCH_BREAK, dates: {} };
   }
   return { days: [[], [], [], [], [], [], []], breaks: LUNCH_BREAK, dates: {} };
 }
@@ -100,4 +100,9 @@ export function fitsHours(h: HostHours | undefined, start: Date, minutes: number
   const end = minute + Math.max(1, minutes);
   if (h.breaks.some((b) => minute < toMin(b.to) && end > toMin(b.from))) return false;
   return hoursOn(h, date, weekday).some((r) => minute >= toMin(r.from) && end <= toMin(r.to));
+}
+
+/** False for an interviewer with no hours at all (e.g. one who isn't on automatic 1:1s): their sessions aren't checked or moved. */
+export function hasHours(h: HostHours | undefined): h is HostHours {
+  return !!h && (h.days.some((d) => d.length > 0) || Object.values(h.dates).some((d) => d.length > 0));
 }

@@ -45,7 +45,7 @@ function RangeEditor({ ranges, onChange, emptyLabel = "Off" }: { ranges: Range[]
 }
 
 /** Admins: when each interviewer takes 1:1s. Automatic bookings only go inside these hours. */
-export function WorkingHoursPanel({ hours, interviewers }: { hours: WorkingHours; interviewers: { id: number; name: string; color: string; auto_book: boolean; is_active: boolean }[] }) {
+export function WorkingHoursPanel({ hours, interviewers, onSaved }: { hours: WorkingHours; onSaved?: () => void; interviewers: { id: number; name: string; color: string; auto_book: boolean; is_active: boolean }[] }) {
   const router = useRouter();
   const [pending, start] = useTransition();
   const [open, setOpen] = useState(false);
@@ -69,8 +69,9 @@ export function WorkingHoursPanel({ hours, interviewers }: { hours: WorkingHours
     const r = await saveWorkingHours(h);
     setSaving(false);
     if (!r.ok) return toast.error("Not saved", { description: r.error });
-    toast.success("Working hours saved", { description: "The next booking follows them." });
+    toast.success("Working hours saved", { description: "The next booking follows them. Checking booked sessions…" });
     start(() => router.refresh());
+    onSaved?.();
   }
 
   const active = interviewers.filter((i) => i.is_active || i.auto_book);

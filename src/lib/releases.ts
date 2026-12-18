@@ -18,6 +18,7 @@ export const RELEASES: Release[] = [
       "They move to 1:1 Aligned with that interviewer and get a WhatsApp with the date, time and Zoom link (held until 9 am at night)",
       "New 1:1 Aligned tab: your sessions by day with Join Zoom, and Selected / Rejected / No-show buttons (new stages), plus Rebook for no-shows",
       "Admins: sessions, no-shows, LOI sent and LOI received per interviewer, and sessions per week",
+      "Working hours per interviewer; booked sessions that no longer fit are listed and moved in one click (new time by email and WhatsApp)",
     ],
   },
   {

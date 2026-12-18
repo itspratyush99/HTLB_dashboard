@@ -19,6 +19,7 @@ import { fetchSheetValues, sheetUrlSet } from "@/lib/oneone/sheet";
 import { bookOne, loadContext, runSync, serviceClient, type SyncSummary } from "@/lib/oneone/sync";
 import { importWindow } from "@/lib/oneone/import";
 import { HOURS_KEY, readHours, type WorkingHours } from "@/lib/oneone/hours";
+import { planRealign, runRealign, type RealignItem, type RealignResult } from "@/lib/oneone/realign";
 
 type Fail = { ok: false; error: string };
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
@@ -202,4 +203,37 @@ export async function saveWorkingHours(input: WorkingHours): Promise<{ ok: true 
   if (error) return { ok: false, error: error.message };
   revalidatePath("/one-one");
   return { ok: true };
+}
+
+/** Admins: booked sessions that are outside the working hours now, with where each would move. */
+export async function previewRealign(): Promise<{ ok: true; items: RealignItem[] } | Fail> {
+  const me = await getCurrentProfile();
+  if (!me?.is_admin) return { ok: false, error: "Only admins can move sessions." };
+  const db = serviceClient();
+  if (!db) return { ok: false, error: "SUPABASE_SERVICE_ROLE_KEY is missing in Vercel." };
+  if (!dayScheduleKeySet()) return { ok: false, error: "DAYSCHEDULE_API_KEY is missing in Vercel." };
+  try {
+    const { items } = await planRealign(db);
+    return { ok: true, items };
+  } catch (e) {
+    return { ok: false, error: e instanceof Error ? e.message : String(e) };
+  }
+}
+
+/** Admins: moves those sessions (or the chosen ones) to the next free time inside the hours. */
+export async function moveOutsideSessions(input: { ids: string[] }): Promise<{ ok: true; result: RealignResult } | Fail> {
+  const me = await getCurrentProfile();
+  if (!me?.is_admin) return { ok: false, error: "Only admins can move sessions." };
+  const db = serviceClient();
+  if (!db) return { ok: false, error: "SUPABASE_SERVICE_ROLE_KEY is missing in Vercel." };
+  if (!dayScheduleKeySet()) return { ok: false, error: "DAYSCHEDULE_API_KEY is missing in Vercel." };
+  const ids = (input.ids ?? []).filter((x) => UUID.test(x)).slice(0, 500);
+  if (!ids.length) return { ok: false, error: "Nothing chosen." };
+  try {
+    const result = await runRealign(db, ids, Date.now() + 45_000);
+    revalidatePath("/one-one");
+    return { ok: true, result };
+  } catch (e) {
+    return { ok: false, error: e instanceof Error ? e.message : String(e) };
+  }
 }
