@@ -28,7 +28,7 @@ function hide(text: string) {
   return (key ? text.split(key).join("[key]") : text).replace(/\s+/g, " ").trim().slice(0, 240);
 }
 
-async function call<T>(method: "GET" | "POST", path: string, query: Record<string, string | number | undefined> = {}, body?: unknown): Promise<T> {
+async function call<T>(method: "GET" | "POST" | "PATCH", path: string, query: Record<string, string | number | undefined> = {}, body?: unknown): Promise<T> {
   const key = process.env.DAYSCHEDULE_API_KEY?.trim();
   if (!key) throw new Error("DAYSCHEDULE_API_KEY is not set in Vercel.");
   const url = new URL(`${BASE}${path}`);
@@ -119,6 +119,16 @@ export function createBooking(a: { resourceId: number; hostUserId: number; start
         ],
       },
     ],
+  });
+}
+
+/** Moves a booking to a new time, same host and Zoom link. Day.Schedule emails the new time to everyone. */
+export function rescheduleBooking(id: number, a: { start: string; end: string; reason: string }) {
+  return call<DsBooking>("PATCH", `/bookings/${id}/reschedule`, {}, {
+    start_at: new Date(a.start).toISOString(),
+    end_at: new Date(a.end).toISOString(),
+    reschedule_reason: a.reason.slice(0, 500),
+    notify_all: true,
   });
 }
 

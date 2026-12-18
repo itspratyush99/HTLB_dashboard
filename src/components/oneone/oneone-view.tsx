@@ -1,6 +1,6 @@
 "use client";
 
-import { useMemo, useState, useTransition } from "react";
+import { useMemo, useRef, useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
 import { AlertTriangle, CalendarClock, Check, CheckCircle2, ChevronDown, Clock, Loader2, MessageCircle, RefreshCw, RotateCcw, UserX, Video, XCircle } from "lucide-react";
 import { toast } from "sonner";
@@ -11,8 +11,9 @@ import { CandidateDrawer } from "@/components/candidates/candidate-drawer";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { cn } from "@/lib/utils";
-import { fitsHours, type WorkingHours } from "@/lib/oneone/hours";
+import { fitsHours, hasHours, type WorkingHours } from "@/lib/oneone/hours";
 import { WorkingHoursPanel } from "./working-hours";
+import { RealignPanel, type RealignHandle } from "./realign-panel";
 
 export interface OneOneSession {
   id: string;
@@ -107,6 +108,7 @@ export function OneOneView(props: {
   const ivName = (id: number | null) => interviewers.find((i) => i.id === id)?.name ?? "No interviewer";
   const ivColor = (id: number | null) => interviewers.find((i) => i.id === id)?.color ?? "#94a3b8";
   const showInterviewer = filter === "all";
+  const realign = useRef<RealignHandle>(null);
 
   const now = Date.now();
   const today = dayKey(new Date().toISOString());
@@ -125,6 +127,12 @@ export function OneOneView(props: {
     }
     return { waiting, days: [...byDay.entries()].sort(([a], [b]) => a.localeCompare(b)) };
   }, [sessions, today, movedOn]);
+
+  const isOutside = (s: OneOneSession) => {
+    const h = s.interviewer_id !== null ? props.hours.hosts[String(s.interviewer_id)] : undefined;
+    return !s.outcome && new Date(s.start_at).getTime() > now && hasHours(h) && !fitsHours(h, new Date(s.start_at), s.end_at ? Math.round((Date.parse(s.end_at) - Date.parse(s.start_at)) / 60000) : 10);
+  };
+  const outsideCount = sessions.filter(isOutside).length;
 
   async function mark(s: OneOneSession, outcome: OneOneSession["outcome"]) {
     setBusy(s.id);
@@ -235,7 +243,8 @@ export function OneOneView(props: {
       )}
 
       {viewer.isAdmin && props.autoBook && tab === "sessions" && <AutoBookPanel hosts={props.autoBook} />}
-      {viewer.isAdmin && props.autoBook && tab === "sessions" && <WorkingHoursPanel hours={props.hours} interviewers={props.autoBook} />}
+      {viewer.isAdmin && props.autoBook && tab === "sessions" && <WorkingHoursPanel hours={props.hours} interviewers={props.autoBook} onSaved={() => realign.current?.check()} />}
+      {viewer.isAdmin && props.autoBook && tab === "sessions" && <RealignPanel ref={realign} outsideCount={outsideCount} />}
 
       {tab === "numbers" && props.numbers ? (
         <Numbers numbers={props.numbers} interviewers={interviewers} />
@@ -275,7 +284,7 @@ export function OneOneView(props: {
                     onMark={mark}
                     onRebook={doRebook}
                     onOpen={setDrawerId}
-                    outside={!s.outcome && new Date(s.start_at).getTime() > now && s.interviewer_id !== null && !fitsHours(props.hours.hosts[String(s.interviewer_id)], new Date(s.start_at), s.end_at ? Math.round((Date.parse(s.end_at) - Date.parse(s.start_at)) / 60000) : 10)}
+                    outside={isOutside(s)}
                   />
                 ))}
               </DaySection>
