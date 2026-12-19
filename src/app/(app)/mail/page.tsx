@@ -35,7 +35,12 @@ function Tabs({ active }: { active: string }) {
 async function AssessmentTab({ q, role, stage, senderName }: { q: string; role: string; stage: number; senderName: string }) {
   const supabase = await createClient();
   let query = supabase.from("candidates").select("id, name, role, email").order("name").limit(50);
-  if (q) query = query.ilike("name", `%${q}%`);
+  // Every word, in any order ("Geetha Gundla" finds "Gundla Geetha"); a number searches mobiles.
+  for (const w of q.trim().split(/\s+/).filter(Boolean).slice(0, 5)) {
+    const safe = w.replace(/[%_,()]/g, "");
+    if (!safe) continue;
+    query = /^\+?\d{3,}$/.test(safe) ? query.ilike("primary_phone", `%${safe.replace(/\D/g, "").slice(-10)}%`) : query.or(`name.ilike.%${safe}%,email.ilike.%${safe}%`);
+  }
   if (role) query = query.eq("role", role);
   if (stage) query = query.eq("stage_id", stage);
   const [list, stages, setting] = await Promise.all([

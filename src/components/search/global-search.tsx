@@ -1,6 +1,7 @@
 "use client";
 
 import { useMemo, useState } from "react";
+import { matchesSearch } from "@/lib/search";
 import { Download, FileSpreadsheet, Loader2, RotateCcw, Search, XCircle } from "lucide-react";
 import { toast } from "sonner";
 import { formatInTimeZone } from "date-fns-tz";
@@ -87,11 +88,8 @@ export function GlobalSearch() {
     return c;
   }, [done]);
   const shown = useMemo(() => {
-    const q = query.trim().toLowerCase();
     return (done?.results ?? []).filter(
-      (r) =>
-        (filter === "all" || r.status === filter) &&
-        (!q || [r.row.name, r.row.phone, r.row.email, ...r.hits.map((h) => h.candidate.name)].some((v) => v?.toLowerCase().includes(q))),
+      (r) => (filter === "all" || r.status === filter) && matchesSearch([r.row.name, r.row.phone, r.row.email, ...r.hits.map((h) => h.candidate.name)], query),
     );
   }, [done, filter, query]);
 

@@ -9,10 +9,13 @@
  *   • same surname, similar first name                       ("Rahul Sharma" ~ "Rahool Sharma")
  *   • same first name, similar surname                       ("Nikhil Dixit" ~ "Nikhil Dikshit")
  *   • same email username at another domain                  (ravi.k@gmail.com ~ ravi.k@yahoo.com)
+ *   • same words in another order                            ("Gundla Geetha" ~ "Geetha Gundla")
+ *   • one name inside the other (2+ words in common)         ("Amit Kumar" ~ "Amit Kumar Sharma")
  *   • mobile one digit different                             (typo in the number)
  *   • same name, but more than one person has it
  * Pure functions, unit-tested.
  */
+import { namesLikelySame } from "@/lib/search";
 import type { ListRow } from "@/lib/interview-list/parse";
 import type { Role } from "@/lib/naukri/types";
 import type { SheetData } from "@/lib/naukri/read";
@@ -33,7 +36,7 @@ export interface IndexedCandidate {
 export type Reason =
   | "Mobile" | "Email" | "Name"
   | "Middle name differs" | "Similar spelling" | "Same surname, similar first name" | "Same first name, similar surname"
-  | "Same email username" | "Mobile 1 digit different" | "Same name (several people)";
+  | "Same email username" | "Mobile 1 digit different" | "Same name (several people)" | "Same name, other order" | "Name is part of the other";
 
 export interface Hit {
   candidate: IndexedCandidate;
@@ -72,7 +75,7 @@ const local = (email: string | null) => (email && email.includes("@") ? email.sp
 const SURE: Reason[] = ["Mobile", "Email", "Name"];
 const WEIGHT: Record<Reason, number> = {
   Mobile: 100, Email: 95, Name: 90, "Middle name differs": 70, "Similar spelling": 65, "Same surname, similar first name": 55,
-  "Same first name, similar surname": 55, "Same email username": 60, "Mobile 1 digit different": 50, "Same name (several people)": 75,
+  "Same first name, similar surname": 55, "Same email username": 60, "Mobile 1 digit different": 50, "Same name (several people)": 75, "Same name, other order": 80, "Name is part of the other": 60,
 };
 
 /** Builds lookups once, so a list of thousands of rows is quick. */
@@ -133,13 +136,18 @@ export function searchRow(row: ListRow, idx: SearchIndex, opts: { role?: Role | 
         const cw = words(c.name_norm);
         if (cw.length && cw[0][0] === first[0] && cw.at(-1)![0] === last[0]) pool.push(c);
       }
+      // Same words in another order, or one name inside the other: any first word of theirs.
+      for (const t of w) pool.push(...(idx.byFirst.get(t) ?? []), ...(idx.byLast.get(t) ?? []));
       for (const c of pool) {
         if (seen.has(c.id) || c.name_norm === name) continue;
         seen.add(c.id);
         const cw = words(c.name_norm);
         if (!cw.length) continue;
         const cFirst = cw[0], cLast = cw.at(-1)!;
-        if (w.length > 1 && cw.length > 1 && cFirst === first && cLast === last) add(c, "Middle name differs");
+        const alike = namesLikelySame(name, c.name_norm);
+        if (alike === "same_words") add(c, "Same name, other order");
+        else if (alike === "part_of" && !(cFirst === first && cLast === last)) add(c, "Name is part of the other");
+        else if (w.length > 1 && cw.length > 1 && cFirst === first && cLast === last) add(c, "Middle name differs");
         else if (similarity(name!, c.name_norm!) >= 0.85 && Math.min(name!.length, c.name_norm!.length) >= 6) add(c, "Similar spelling");
         // Spelling variants (Rahool/Rahul, Dixit/Dikshit): same first letter and broadly similar.
         else if (w.length > 1 && cw.length > 1 && cLast === last && cFirst !== first && first.length >= 3 && cFirst[0] === first[0] && similarity(first, cFirst) >= 0.55) add(c, "Same surname, similar first name");

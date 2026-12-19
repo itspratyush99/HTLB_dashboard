@@ -112,8 +112,25 @@ export interface BookingPick {
   submittedAt: Date;
 }
 
+/** Why someone who submitted the test has (or hasn't) got a 1:1: shown on the Test tab. */
+export type AlignWhy =
+  | "aligned" // has a 1:1 already
+  | "booked" // booked in this run
+  | "to_book" // will be booked (this run ran out of time or slots: next run)
+  | "before_cutoff"
+  | "below_mark"
+  | "not_in_tracker"
+  | "review" // waiting for an admin on the Review tab
+  | "further_along" // already past "Test Cleared" (Selected, Rejected, …)
+  | "no_email"
+  | "no_slot"
+  | "booking_off"
+  | "error";
+
 export interface BookingPlan {
   book: BookingPick[];
+  /** Per mobile, for everyone who submitted. */
+  why: Map<string, { w: AlignWhy; m?: string }>;
   noEmail: { name: string; phone: string; percentage: number | null }[];
   alreadyBooked: number;
   furtherAlong: number;
@@ -146,37 +163,46 @@ export function planBookings(args: {
   const byPhone = new Map<string, FoundCandidate>();
   for (const c of args.found) if (c.role === args.role && !byPhone.has(c.primary_phone)) byPhone.set(c.primary_phone, c);
 
-  const plan: BookingPlan = { book: [], noEmail: [], alreadyBooked: 0, furtherAlong: 0, belowMark: 0, beforeSince: 0, notInTracker: 0 };
+  const plan: BookingPlan = { book: [], why: new Map(), noEmail: [], alreadyBooked: 0, furtherAlong: 0, belowMark: 0, beforeSince: 0, notInTracker: 0 };
   for (const row of args.rows) {
     if (row.testStatus !== "submitted") continue;
+    const why = (w: AlignWhy, m?: string) => plan.why.set(row.phone, m ? { w, m } : { w });
+    const c = byPhone.get(row.phone);
+    const email0 = args.emails.get(row.phone) ?? null;
+    // Has a 1:1 already (whatever the date or score): that's "aligned".
+    if ((c && hasSession.has(c.id)) || bookedPhones.has(row.phone) || (email0 && bookedEmails.has(email0.toLowerCase()))) {
+      plan.alreadyBooked++;
+      why("aligned");
+      continue;
+    }
     const when = parseIstTime(row.submittedAt);
     if (!when || when.getTime() <= since) {
       plan.beforeSince++;
+      why("before_cutoff");
       continue;
     }
     if (row.percentage === null || row.percentage < args.settings.minPercent) {
       plan.belowMark++;
+      why("below_mark", `${row.percentage ?? 0}%, under ${args.settings.minPercent}%`);
       continue;
     }
-    const c = byPhone.get(row.phone);
     if (!c) {
       plan.notInTracker++;
-      continue;
-    }
-    const email0 = args.emails.get(row.phone) ?? null;
-    if (hasSession.has(c.id) || bookedPhones.has(row.phone) || (email0 && bookedEmails.has(email0))) {
-      plan.alreadyBooked++;
+      why("not_in_tracker");
       continue;
     }
     if (c.stage_position > args.clearedPosition) {
       plan.furtherAlong++;
+      why("further_along", c.stage_name);
       continue;
     }
     const email = email0;
     if (!email) {
       plan.noEmail.push({ name: row.name ?? c.name, phone: row.phone, percentage: row.percentage });
+      why("no_email");
       continue;
     }
+    why("to_book");
     plan.book.push({ row, candidate: c, email, submittedAt: when });
   }
   plan.book.sort((a, b) => a.submittedAt.getTime() - b.submittedAt.getTime());

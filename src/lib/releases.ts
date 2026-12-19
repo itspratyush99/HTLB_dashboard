@@ -1,7 +1,7 @@
 /**
  * Every update of the HTLB Candidate Tracker is named after a flower, in alphabetical order
  * (the way Android used sweets: Lollipop, KitKat…). Add the next release at the top.
- * Next names: Sunflower, Tulip, Ushiki…
+ * Next names: Tulip, Ushiki, Violet…
  */
 export interface Release {
   name: string;
@@ -10,6 +10,17 @@ export interface Release {
 }
 
 export const RELEASES: Release[] = [
+  {
+    name: "Sunflower",
+    date: "2026-12-19",
+    highlights: [
+      "Search finds people in any word order and with small spelling differences (\"Geeta Gundla\" finds \"Gundla Geetha\"), and mobiles with or without +91 or spaces",
+      "The test sync also finds people by email, so someone who took the test with another mobile still moves to Test Cleared and gets a 1:1",
+      "No more copies: someone who took the other role's test, or whose name looks like someone already here, waits for an admin instead of being added again",
+      "New Review tab (admins): settle those cases and delete duplicate records in one place",
+      "Test tab: \"Submitted, no 1:1\" lists everyone who submitted but has no 1:1, with the reason",
+    ],
+  },
   {
     name: "Rose",
     date: "2026-12-16",
