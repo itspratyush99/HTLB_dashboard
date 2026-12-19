@@ -44,7 +44,7 @@ The internal recruitment panel of **HTLB Systems** for hiring **Zonal Business M
    - **Region:** **South Asia (Mumbai)**.
 3. Click **Create new project** and wait 1–2 minutes.
 
-### 1.2 Create the database (21 SQL files, in order)
+### 1.2 Create the database (22 SQL files, in order)
 The files are in `supabase/migrations/`. For **each file, in this order**:
 1. Open **SQL Editor → New query**.
 2. Open the file in Notepad or TextEdit, select all, copy, and paste it into the editor.
@@ -73,6 +73,7 @@ The files are in `supabase/migrations/`. For **each file, in this order**:
 | 19 | `0019_email_types.sql` | Assessment email (HR account) next to the welcome email; Settings → Email content (admins) |
 | 20 | `0020_one_one.sql` | Automatic 1:1s: sessions, the **1:1 Aligned** tab, stages Selected / Rejected / No-show, numbers per interviewer |
 | 21 | `0021_test_snapshot.sql` | The **Test** tab follows the portal's sheet (refreshed every 2 hours) |
+| 22 | `0022_find_people.sql` | Better search, finding test-takers by email too, and the **Review** tab |
 
 > Supabase may warn about **"destructive operations"** on files 2, 4, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20 and 21. That's expected: they replace a helper column or function with a newer version. **Run query** is safe, and no candidate data is removed.
 >
@@ -684,3 +685,15 @@ src/lib/analytics/          bottleneck rules
 src/lib/supabase/           database connection (browser, server, middleware)
 samples/                    your Naukri and bulk-sender samples (not committed)
 ```
+
+## Finding people and the Review tab (Sunflower)
+
+Run **`0022_find_people.sql`** in Supabase (SQL editor) once. Then:
+
+- **Search** (every list, the Test tab, WhatsApp, Global search): every word you type must be somewhere, in any order; small spelling differences are allowed (4+ letters); a mobile matches with or without +91, spaces or dashes; dots are ignored.
+- **The 2-hourly test sync** finds each person by mobile (main or alternate), then by email. Found by email with a new mobile: that mobile is kept as their alternate mobile.
+  - Same mobile/email but in the **other role** (took the HOS test, applied for ZBM): not added again; it goes to **Review**.
+  - Not found, but the **name looks like** someone here (same words in another order, or one name inside the other, e.g. "Amit Kumar" and "Amit Kumar Sharma"): not added; it goes to **Review**.
+  - Nobody like them: added as before.
+- **Review tab** (admins only): for each case choose *Move to HOS/ZBM* or *Same person*, *Different person: add as new*, or *Ignore*. The sync follows the choice; the test result applies straight away and the 1:1 is booked on the next sync. The **Duplicates** list shows records with the same mobile or email (within a role, or where one came from a test file or was added by hand): delete the extra one or mark them as different people.
+- **Test tab → "Submitted, no 1:1"**: everyone who submitted without a 1:1, with the reason (submitted before the automatic 1:1s started, score under the mark, no email, waiting on Review, not in the tracker, no slot, booking refused…).

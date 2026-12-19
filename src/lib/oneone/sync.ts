@@ -10,13 +10,13 @@
 import "server-only";
 import { createClient, type SupabaseClient } from "@supabase/supabase-js";
 import type { Role } from "@/lib/naukri/types";
-import { normaliseName } from "@/lib/naukri/clean";
-import { countTestRows, parseTestFile, planNewPeople, planTestResults, type FoundCandidate } from "@/lib/test-results/parse";
-import { applyTestResults, findByNames, findByPhones, loadTestSettings } from "@/lib/test-results/apply";
+import { countTestRows, parseTestFile, planTestResults, type FoundCandidate, type TestRow } from "@/lib/test-results/parse";
+import { applyTestResults, findByPhones, loadTestSettings } from "@/lib/test-results/apply";
 import { aiSensyKeySet, sendAiSensy } from "@/lib/whatsapp/aisensy";
 import { campaignMedia } from "@/lib/whatsapp/campaigns";
 import { createBooking, dayScheduleKeySet, findBookingsByEmail, getAvailability, getBooking, hostOf, isOneOneBooking } from "./dayschedule";
-import { canSendNow, istDate, pickSlot, planBookings, sessionParams, sheetToRoles, type Availability, type BookingPick, type ExistingSession } from "./plan";
+import { canSendNow, istDate, pickSlot, planBookings, sessionParams, sheetToRoles, type AlignWhy, type Availability, type BookingPick, type ExistingSession } from "./plan";
+import { identifyRows, type ContactCandidate, type Decision, type NameCandidate, type ReviewDraft } from "./identify";
 import { readOneOne, type OneOneSettings } from "./settings";
 import { fitsHours, HOURS_KEY, readHours, type WorkingHours } from "./hours";
 import { importWindow, type ImportSummary } from "./import";
@@ -58,7 +58,7 @@ export interface SyncSummary {
   more: boolean;
   error?: string;
   sheet?: { rows: number; deleted: number; noPosition: number };
-  tests?: Partial<Record<Role, { moved: number; added: number; error?: string }>>;
+  tests?: Partial<Record<Role, { moved: number; added: number; review?: number; linked?: number; error?: string }>>;
   plan?: { toBook: number; noEmail: number; alreadyBooked: number; furtherAlong: number; belowMark: number; notInTracker: number };
   noEmail?: { name: string; phone: string; role: Role; percentage: number | null }[];
   booked: { name: string; role: Role; at: string; interviewer: string | null; linked?: boolean }[];
@@ -345,6 +345,8 @@ export async function runSync(db: SupabaseClient, values: unknown[][] | null, tr
       }
     }
 
+    const snapshots: { role: Role; file: ReturnType<typeof parseTestFile> }[] = [];
+    const whys: Partial<Record<Role, Map<string, { w: AlignWhy; m?: string }>>> = {};
     if (values) {
       const split = sheetToRoles(values);
       summary.sheet = { rows: Math.max(values.length - 1, 0), deleted: split.deleted, noPosition: split.noPosition };
@@ -359,26 +361,19 @@ export async function runSync(db: SupabaseClient, values: unknown[][] | null, tr
         not_started: ts.notStarted ? { id: ts.notStarted.id, name: ts.notStarted.name, position: ts.notStarted.position } : null,
       };
       const sessions = await db.from("one_one_sessions").select("candidate_id, canceled, email, phone");
+      const decisions = await loadDecisions(db);
 
       for (const role of ROLES) {
         const file = parseTestFile(split.byRole[role]);
         if (!file.rows.length) continue;
-        // The Test tab's numbers, refreshed on every run (table from 0021_test_snapshot.sql; skipped if not run yet).
-        await db.from("test_snapshots").upsert({
-          role,
-          taken_at: new Date().toISOString(),
-          source: "Google Sheet",
-          counts: countTestRows(file.everyone),
-          people: file.everyone.map((r) => ({ n: r.name, p: r.phone, s: r.testStatus, a: r.attempted, pc: r.percentage, at: r.submittedAt })),
-        }, { onConflict: "role" });
-        const r: { moved: number; added: number; error?: string } = { moved: 0, added: 0 };
+        snapshots.push({ role, file });
+        const r: { moved: number; added: number; review?: number; linked?: number; error?: string } = { moved: 0, added: 0 };
         try {
-          const phones = file.rows.map((x) => x.phone);
-          const found = (await findByPhones(db, phones)).filter((c) => c.role === role);
+          // Who is who: mobile, then email, then a careful look at names (identify.ts).
+          let ident = await identify(db, file.rows, role, split.emails, decisions);
           const opts = { shortlistedStageId: ts.shortlistedStageId, targetStage: target, progressStages: progress, passMark: null };
-          const plan = planTestResults(file, found, opts);
-          const same = await findByNames(db, role, plan.notFound.map((x) => normaliseName(x.name ?? "")));
-          const people = planNewPeople(plan.notFound, same, false);
+          const plan = planTestResults(file, ident.found, opts);
+          const people = { toAdd: ident.toAdd, sameName: [], noName: [] };
           if (plan.toMove.length || people.toAdd.length) {
             const res = await applyTestResults(db, {
               fileName: `Google Sheet sync (${role})`,
@@ -394,8 +389,11 @@ export async function runSync(db: SupabaseClient, values: unknown[][] | null, tr
             r.moved = res.moved;
             r.added = res.added;
           }
+          r.linked = await linkContacts(db, ident.link);
+          r.review = await saveReviews(db, ident.reviews, ident.settled);
           // Fresh look after the moves/adds, then who gets a 1:1.
-          const fresh: FoundCandidate[] = (await findByPhones(db, phones)).filter((c) => c.role === role);
+          ident = await identify(db, file.rows, role, split.emails, decisions);
+          const fresh: FoundCandidate[] = ident.found;
           const bp = planBookings({
             rows: file.rows,
             found: fresh,
@@ -405,6 +403,10 @@ export async function runSync(db: SupabaseClient, values: unknown[][] | null, tr
             settings: ctx.settings,
             clearedPosition: target.position,
           });
+          for (const [phone, w] of bp.why) {
+            if (w.w === "not_in_tracker" && ident.waiting.has(phone)) bp.why.set(phone, { w: "review", m: "Waiting on the Review tab" });
+          }
+          whys[role] = bp.why;
           picks.push(...bp.book.map((b) => ({ ...b, role })));
           summary.plan.toBook += bp.book.length;
           summary.plan.noEmail += bp.noEmail.length;
@@ -423,6 +425,7 @@ export async function runSync(db: SupabaseClient, values: unknown[][] | null, tr
 
     // Booking.
     picks.sort((a, b) => a.submittedAt.getTime() - b.submittedAt.getTime());
+    const setWhy = (p: { role: Role; row: TestRow }, w: AlignWhy, m?: string) => whys[p.role]?.set(p.row.phone, m ? { w, m } : { w });
     if (!ctx.settings.bookingOn) summary.bookingOff = picks.length ? "Booking is switched off in Settings → 1:1." : undefined;
     else if (!dayScheduleKeySet()) summary.bookingOff = "DAYSCHEDULE_API_KEY is missing in Vercel.";
     else if (picks.length && !hostIds(ctx).size) summary.bookingOff = "No interviewer is switched on for automatic 1:1s (admins: 1:1 Aligned tab or Settings → 1:1).";
@@ -433,6 +436,7 @@ export async function runSync(db: SupabaseClient, values: unknown[][] | null, tr
       for (const p of picks) {
         if (done.has(p.email) || done.has(p.row.phone)) continue;
         if (full.has(p.role)) {
+          setWhy(p, "no_slot");
           summary.noSlot = { ...summary.noSlot, [p.role]: (summary.noSlot?.[p.role] ?? 0) + 1 };
           continue;
         }
@@ -459,16 +463,40 @@ export async function runSync(db: SupabaseClient, values: unknown[][] | null, tr
           });
           if (r.ok) {
             summary.booked.push({ name, role: p.role, at: r.at.toISOString(), interviewer: r.interviewer, linked: r.linked || undefined });
+            setWhy(p, "booked");
             done.add(p.email);
             done.add(p.row.phone);
           } else if (r.noSlot) {
             full.add(p.role);
+            setWhy(p, "no_slot");
             summary.noSlot = { ...summary.noSlot, [p.role]: (summary.noSlot?.[p.role] ?? 0) + 1 };
-          } else summary.bookingErrors.push({ name, error: r.error });
+          } else {
+            setWhy(p, "error", r.error);
+            summary.bookingErrors.push({ name, error: r.error });
+          }
         } catch (e) {
+          setWhy(p, "error", e instanceof Error ? e.message : String(e));
           summary.bookingErrors.push({ name, error: e instanceof Error ? e.message : String(e) });
         }
       }
+    }
+
+    if (summary.bookingOff) for (const p of picks) if (whys[p.role]?.get(p.row.phone)?.w === "to_book") setWhy(p, "booking_off", summary.bookingOff);
+
+    // The Test tab's numbers and the "cleared, not aligned" reasons, refreshed on every run
+    // (table from 0021_test_snapshot.sql; skipped if not run yet).
+    for (const { role, file } of snapshots) {
+      const why = whys[role];
+      await db.from("test_snapshots").upsert({
+        role,
+        taken_at: new Date().toISOString(),
+        source: "Google Sheet",
+        counts: countTestRows(file.everyone),
+        people: file.everyone.map((r) => {
+          const w = r.phone ? why?.get(r.phone) : undefined;
+          return { n: r.name, p: r.phone, s: r.testStatus, a: r.attempted, pc: r.percentage, at: r.submittedAt, ...(w ? { w: w.w, ...(w.m ? { wm: w.m } : {}) } : {}) };
+        }),
+      }, { onConflict: "role" });
     }
 
     // WhatsApp.
@@ -488,4 +516,63 @@ export async function runSync(db: SupabaseClient, values: unknown[][] | null, tr
     }
   }
   return summary;
+}
+
+// ---- Who is who (identify.ts) ---------------------------------------------------------------------
+
+async function loadDecisions(db: SupabaseClient): Promise<Map<string, Decision>> {
+  const { data, error } = await db.from("review_items").select("key, status, decision").like("key", "test:%");
+  if (error) return new Map(); // 0022 not run yet
+  return new Map((data ?? []).map((d) => [d.key as string, { status: d.status as Decision["status"], decision: d.decision as string | null }]));
+}
+
+async function identify(db: SupabaseClient, rows: TestRow[], role: Role, emails: Map<string, string>, decisions: Map<string, Decision>) {
+  const phones = [...new Set(rows.map((r) => r.phone))];
+  const mails = [...new Set(rows.map((r) => emails.get(r.phone)?.toLowerCase()).filter((x): x is string => !!x))];
+  let contacts: ContactCandidate[] = [];
+  const names: NameCandidate[] = [];
+  const res = await db.rpc("find_candidates_by_contact", { p_phones: phones, p_emails: mails });
+  if (res.error) {
+    // Before 0022_find_people.sql: mobile only, as before.
+    contacts = (await findByPhones(db, phones)).map((c) => ({ ...c, name_norm: null, alternate_phone: null, email_norm: null, alternate_email: null, source: null }));
+  } else {
+    contacts = (res.data ?? []) as ContactCandidate[];
+    // Names only for the people not found by mobile or email (a small list).
+    const known = new Set(contacts.flatMap((c) => [c.primary_phone, (c.alternate_phone ?? "").replace(/\D/g, "").slice(-10), c.email_norm]));
+    const unknown = [...new Set(rows.filter((r) => r.name && !known.has(r.phone) && !known.has(emails.get(r.phone)?.toLowerCase() ?? "-")).map((r) => r.name as string))];
+    for (let i = 0; i < unknown.length; i += 500) {
+      const n = await db.rpc("find_candidates_by_name_loose", { p_role: null, p_names: unknown.slice(i, i + 500) });
+      if (!n.error) names.push(...((n.data ?? []) as NameCandidate[]));
+    }
+  }
+  return identifyRows({ rows, role, emails, contacts, names, decisions });
+}
+
+/** Keeps the mobile a person used on the test as their alternate mobile (found by email). */
+async function linkContacts(db: SupabaseClient, link: { candidateId: string; phone?: string; email?: string }[]): Promise<number> {
+  let n = 0;
+  for (const l of link) {
+    const patch: Record<string, string> = {};
+    if (l.phone) patch.alternate_phone = l.phone;
+    if (l.email) patch.alternate_email = l.email;
+    const { error } = await db.from("candidates").update(patch).eq("id", l.candidateId);
+    if (!error) n++;
+  }
+  return n;
+}
+
+/** New questions for the Review tab (open ones are refreshed, settled ones are not asked again). */
+async function saveReviews(db: SupabaseClient, drafts: ReviewDraft[], settled: string[]): Promise<number> {
+  if (settled.length) {
+    await db.from("review_items").update({ status: "done", decision: "found", resolved_at: new Date().toISOString(), updated_at: new Date().toISOString() }).in("key", settled).eq("status", "open");
+  }
+  if (!drafts.length) return 0;
+  const { data: existing, error } = await db.from("review_items").select("key, status").in("key", drafts.map((d) => d.key));
+  if (error) return 0; // 0022 not run yet
+  const status = new Map((existing ?? []).map((e) => [e.key as string, e.status as string]));
+  const fresh = drafts.filter((d) => !status.has(d.key));
+  const open = drafts.filter((d) => status.get(d.key) === "open");
+  if (fresh.length) await db.from("review_items").insert(fresh.map((d) => ({ key: d.key, kind: d.kind, role: d.role, title: d.title, details: d.details, candidate_ids: d.candidate_ids })));
+  for (const d of open) await db.from("review_items").update({ title: d.title, details: d.details, candidate_ids: d.candidate_ids, updated_at: new Date().toISOString() }).eq("key", d.key).eq("status", "open");
+  return drafts.length;
 }

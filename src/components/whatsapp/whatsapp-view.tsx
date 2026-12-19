@@ -1,6 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useMemo, useState } from "react";
+import { matchesSearch } from "@/lib/search";
 import { Loader2, RefreshCw, Search } from "lucide-react";
 import { createClient } from "@/lib/supabase/client";
 import { formatDateTime } from "@/lib/dates";
@@ -82,16 +83,8 @@ export function WhatsAppView({ stages, interviewers, viewer }: { stages: Stage[]
   const reached = (s: WhatsAppStatus) => (rows ?? []).filter((r) => (WA_RANK[r.status] ?? 0) >= WA_RANK[s]).length;
 
   const shown = useMemo(() => {
-    const needle = q.trim().toLowerCase();
-    const digits = needle.replace(/\D/g, "");
     return (rows ?? []).filter(
-      (r) =>
-        (filter === "all" || r.status === filter) &&
-        (!needle ||
-          r.candidate_name.toLowerCase().includes(needle) ||
-          (digits.length >= 4 && r.destination.includes(digits)) ||
-          (r.campaign_label ?? r.campaign).toLowerCase().includes(needle) ||
-          (r.reply_text ?? "").toLowerCase().includes(needle)),
+      (r) => (filter === "all" || r.status === filter) && matchesSearch([r.candidate_name, r.destination, r.campaign_label ?? r.campaign, r.reply_text], q),
     );
   }, [rows, filter, q]);
 

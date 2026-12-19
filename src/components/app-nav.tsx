@@ -24,8 +24,7 @@ import {
   UserRound,
   Users,
   UsersRound,
-  X,
-} from "lucide-react";
+  X, ShieldQuestion } from "lucide-react";
 import { logout } from "@/lib/logout";
 import { CURRENT_RELEASE } from "@/lib/releases";
 import { WhatsNew } from "@/components/whats-new";
@@ -44,7 +43,7 @@ import {
 } from "@/components/ui/dropdown-menu";
 
 /** Main navigation, in the order from the brief. */
-const NAV: { href: string; label: string; icon: typeof Users; fullOnly?: boolean; mailOnly?: boolean }[] = [
+const NAV: { href: string; label: string; icon: typeof Users; fullOnly?: boolean; mailOnly?: boolean; adminOnly?: boolean }[] = [
   { href: "/all", label: "All", icon: UsersRound },
   { href: "/zbm", label: "ZBM", icon: Users },
   { href: "/hos", label: "HOS", icon: UserRound },
@@ -57,6 +56,7 @@ const NAV: { href: string; label: string; icon: typeof Users; fullOnly?: boolean
   { href: "/whatsapp", label: "WhatsApp", icon: MessageCircle, fullOnly: true },
   { href: "/uploads", label: "Upload History", icon: History, fullOnly: true },
   { href: "/activity", label: "Activity Log", icon: Activity },
+  { href: "/review", label: "Review", icon: ShieldQuestion, adminOnly: true },
   { href: "/settings", label: "Settings", icon: Settings, fullOnly: true },
 ];
 
@@ -67,7 +67,7 @@ const isActive = (pathname: string, href: string) => pathname === href || pathna
 export function AppNav({ user, viewer }: Props) {
   const pathname = usePathname();
   // Interviewer logins only see their own candidates: no uploads or settings. Mail: only people allowed to send.
-  const items = NAV.filter((n) => !(n.fullOnly && viewer?.interviewerOnly) && !(n.mailOnly && !viewer?.canSendEmail));
+  const items = NAV.filter((n) => !(n.fullOnly && viewer?.interviewerOnly) && !(n.mailOnly && !viewer?.canSendEmail) && !(n.adminOnly && !user.is_admin));
   const [menuOpen, setMenuOpen] = useState(false);
   const [loggingOut, setLoggingOut] = useState(false);
   const [whatsNew, setWhatsNew] = useState(false);
