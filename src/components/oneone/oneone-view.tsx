@@ -1,6 +1,6 @@
 "use client";
 
-import { useMemo, useRef, useState, useTransition } from "react";
+import { useEffect, useMemo, useRef, useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
 import { AlertTriangle, CalendarClock, Check, CheckCircle2, ChevronDown, Clock, Loader2, MessageCircle, RefreshCw, RotateCcw, UserX, Video, XCircle } from "lucide-react";
 import { toast } from "sonner";
@@ -110,7 +110,12 @@ export function OneOneView(props: {
   const showInterviewer = filter === "all";
   const realign = useRef<RealignHandle>(null);
 
-  const now = Date.now();
+  // Ticks every minute, so a session's buttons appear when it starts without a reload.
+  const [now, setNow] = useState(() => Date.now());
+  useEffect(() => {
+    const t = setInterval(() => setNow(Date.now()), 60_000);
+    return () => clearInterval(t);
+  }, []);
   const today = dayKey(new Date().toISOString());
   const movedOn = useMemo(() => new Set(props.movedOn), [props.movedOn]);
   const { waiting, days } = useMemo(() => {
@@ -443,6 +448,11 @@ function Row({
               <RotateCcw className="size-3.5" />
             </button>
           </>
+        ) : !past ? (
+          // Nobody can be Selected, Rejected or a No-show before the session has started.
+          <span className="rounded-full bg-black/[0.05] px-3 py-1 text-xs font-medium text-muted-foreground" title="The buttons appear when the session starts">
+            Upcoming
+          </span>
         ) : (
           <>
             <Button size="sm" variant="outline" disabled={busy} onClick={() => onMark(s, "selected")} className="hover:border-emerald-400 hover:text-emerald-800">
@@ -451,7 +461,7 @@ function Row({
             <Button size="sm" variant="outline" disabled={busy} onClick={() => onMark(s, "rejected")} className="hover:border-red-300 hover:text-red-800">
               <XCircle className="text-red-600" /> Rejected
             </Button>
-            <Button size="sm" variant="outline" disabled={busy} onClick={() => onMark(s, "no_show")} title={past ? undefined : "The session hasn't started yet"}>
+            <Button size="sm" variant="outline" disabled={busy} onClick={() => onMark(s, "no_show")}>
               <UserX /> No-show
             </Button>
           </>

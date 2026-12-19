@@ -33,6 +33,11 @@ export async function setOutcome(input: { sessionId: string; outcome: "selected"
   if (!UUID.test(input.sessionId ?? "")) return { ok: false, error: "Invalid session." };
   if (input.outcome !== null && !["selected", "rejected", "no_show"].includes(input.outcome)) return { ok: false, error: "Unknown outcome." };
   const supabase = await createClient();
+  if (input.outcome !== null) {
+    // Not before the session has started (Undo is always allowed).
+    const { data: s } = await supabase.from("one_one_sessions").select("start_at").eq("id", input.sessionId).maybeSingle();
+    if (s && Date.parse(s.start_at) > Date.now()) return { ok: false, error: "This session hasn't started yet. Mark it once it has." };
+  }
   const { data, error } = await supabase.rpc("set_one_one_outcome", { p_session: input.sessionId, p_outcome: input.outcome });
   if (error) return { ok: false, error: error.message };
   revalidatePath("/one-one");
