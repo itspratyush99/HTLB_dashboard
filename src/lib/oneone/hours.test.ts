@@ -83,3 +83,25 @@ describe("pickSlot never overlaps one host's sessions", () => {
     expect(got).toEqual(["08:00", "08:10", "08:20", "08:30", "08:40", "08:50"]);
   });
 });
+
+import { minusBreaks, toDayScheduleAvailability } from "./hours";
+
+describe("hours → Day.Schedule", () => {
+  it("cuts breaks out of a day", () => {
+    expect(minusBreaks([{ from: "12:30", to: "17:00" }], [{ from: "15:00", to: "15:40" }])).toEqual([
+      { from: "12:30", to: "15:00" },
+      { from: "15:40", to: "17:00" },
+    ]);
+    expect(minusBreaks([{ from: "13:30", to: "14:30" }], [{ from: "15:00", to: "15:40" }])).toEqual([{ from: "13:30", to: "14:30" }]);
+  });
+  it("writes the week and future date exceptions", () => {
+    const a = toDayScheduleAvailability(
+      { days: [[{ from: "13:00", to: "15:00" }], [], [], [], [], [], []], breaks: [{ from: "15:00", to: "15:40" }], dates: { "2026-12-01": [], "2026-12-25": [] } },
+      "2026-12-19",
+    );
+    expect(a[0]).toEqual({ day: "SUN", is_available: true, times: [{ start: "13:00", end: "15:00" }] });
+    expect(a[1].is_available).toBe(false);
+    expect(a.map((x) => x.day)).toContain("2026-12-25");
+    expect(a.map((x) => x.day)).not.toContain("2026-12-01");
+  });
+});

@@ -1,12 +1,12 @@
 "use client";
 
-import { useMemo, useRef, useState, useTransition } from "react";
+import { useEffect, useMemo, useRef, useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
 import { AlertTriangle, CalendarClock, Check, CheckCircle2, ChevronDown, Clock, Loader2, MessageCircle, RefreshCw, RotateCcw, UserX, Video, XCircle } from "lucide-react";
 import { toast } from "sonner";
 import type { Interviewer, Stage } from "@/lib/candidates/types";
 import type { Viewer } from "@/lib/viewer";
-import { rebook, setAutoBook, setOutcome, syncNow } from "@/app/(app)/one-one/actions";
+import { rebook, refreshFromDaySchedule, setAutoBook, setOutcome, syncNow } from "@/app/(app)/one-one/actions";
 import { CandidateDrawer } from "@/components/candidates/candidate-drawer";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -14,6 +14,7 @@ import { cn } from "@/lib/utils";
 import { fitsHours, hasHours, type WorkingHours } from "@/lib/oneone/hours";
 import { WorkingHoursPanel } from "./working-hours";
 import { RealignPanel, type RealignHandle } from "./realign-panel";
+import { RescheduleDialog } from "./reschedule-dialog";
 
 export interface OneOneSession {
   id: string;
@@ -31,6 +32,10 @@ export interface OneOneSession {
   whatsapp_error: string | null;
   source: "auto" | "rebook" | "linked";
   test_percentage: number | null;
+  rebook_of?: string | null;
+  /** With 0023_reschedule.sql. */
+  reschedule_count?: number | null;
+  whatsapp_kind?: "aligned" | "rescheduled" | "rebooked" | null;
 }
 
 export interface AutoBookHost {
@@ -110,7 +115,29 @@ export function OneOneView(props: {
   const showInterviewer = filter === "all";
   const realign = useRef<RealignHandle>(null);
 
-  const now = Date.now();
+  const [moving, setMoving] = useState<OneOneSession | null>(null);
+  // Ticks every minute (past / upcoming labels stay right without a reload).
+  const [now, setNow] = useState(() => Date.now());
+  useEffect(() => {
+    const t = setInterval(() => setNow(Date.now()), 60_000);
+    return () => clearInterval(t);
+  }, []);
+  // Keeps the list in step with Day.Schedule: when the tab opens and every 2 minutes while it's open
+  // (changes made on Day.Schedule itself show up without pressing Sync now).
+  useEffect(() => {
+    let live = true;
+    const check = async () => {
+      if (document.hidden) return;
+      const r = await refreshFromDaySchedule();
+      if (live && r.ok && r.changed > 0) router.refresh();
+    };
+    check();
+    const t = setInterval(check, 120_000);
+    return () => {
+      live = false;
+      clearInterval(t);
+    };
+  }, [router]);
   const today = dayKey(new Date().toISOString());
   const movedOn = useMemo(() => new Set(props.movedOn), [props.movedOn]);
   const { waiting, days } = useMemo(() => {
@@ -135,6 +162,7 @@ export function OneOneView(props: {
   const outsideCount = sessions.filter(isOutside).length;
 
   async function mark(s: OneOneSession, outcome: OneOneSession["outcome"]) {
+    if (outcome && Date.parse(s.start_at) > Date.now() && !window.confirm(`${s.candidate_name}'s session is ${whenLabel(s.start_at)} and hasn't happened yet. Mark ${OUTCOME[outcome].label} anyway?`)) return;
     setBusy(s.id);
     const r = await setOutcome({ sessionId: s.id, outcome });
     setBusy(null);
@@ -148,7 +176,7 @@ export function OneOneView(props: {
     const r = await rebook({ sessionId: s.id });
     setBusy(null);
     if (!r.ok) return toast.error("Couldn't rebook", { description: r.error });
-    toast.success(`${s.candidate_name} rebooked`, { description: `${whenLabel(r.at)} with ${r.interviewer ?? "an interviewer"}. Day.Schedule emails them; the WhatsApp follows.` });
+    toast.success(`${s.candidate_name} rebooked`, { description: `${whenLabel(r.at)} with ${r.interviewer ?? "an interviewer"}. Day.Schedule emailed them and the "rebooked" WhatsApp went out (9 am – 9 pm).` });
     start(() => router.refresh());
   }
 
@@ -253,7 +281,7 @@ export function OneOneView(props: {
           {waiting.length > 0 && (
             <DaySection title="Waiting for an outcome" subtitle={`${waiting.length} earlier session${waiting.length === 1 ? "" : "s"} with no button pressed yet`} tone="warn" collapsible>
               {waiting.map((s) => (
-                <Row key={s.id} s={s} past showDate showInterviewer={showInterviewer} ivName={ivName} ivColor={ivColor} busy={busy === s.id || pending} onMark={mark} onRebook={doRebook} onOpen={setDrawerId} />
+                <Row key={s.id} s={s} past showDate showInterviewer={showInterviewer} ivName={ivName} ivColor={ivColor} busy={busy === s.id || pending} onMark={mark} onRebook={doRebook} onReschedule={setMoving} onOpen={setDrawerId} />
               ))}
             </DaySection>
           )}
@@ -283,6 +311,7 @@ export function OneOneView(props: {
                     busy={busy === s.id || pending}
                     onMark={mark}
                     onRebook={doRebook}
+                    onReschedule={setMoving}
                     onOpen={setDrawerId}
                     outside={isOutside(s)}
                   />
@@ -294,6 +323,14 @@ export function OneOneView(props: {
         </>
       )}
 
+      <RescheduleDialog
+        session={moving ? { id: moving.id, candidate_name: moving.candidate_name, start_at: moving.start_at, interviewer: ivName(moving.interviewer_id) } : null}
+        onClose={() => setMoving(null)}
+        onDone={() => {
+          setMoving(null);
+          start(() => router.refresh());
+        }}
+      />
       <CandidateDrawer candidateId={drawerId} onClose={() => setDrawerId(null)} stages={props.stages} interviewers={interviewers} viewer={viewer} onChanged={() => router.refresh()} />
     </div>
   );
@@ -369,6 +406,7 @@ function Row({
   busy,
   onMark,
   onRebook,
+  onReschedule,
   onOpen,
   outside,
 }: {
@@ -382,6 +420,7 @@ function Row({
   busy: boolean;
   onMark: (s: OneOneSession, o: OneOneSession["outcome"]) => void;
   onRebook: (s: OneOneSession) => void;
+  onReschedule: (s: OneOneSession) => void;
   onOpen: (id: string) => void;
 }) {
   const wa =
@@ -406,8 +445,9 @@ function Row({
           <Badge>{s.role}</Badge>
           {s.test_percentage !== null && <span className="text-xs text-muted-foreground">{Math.round(Number(s.test_percentage))}%</span>}
           {s.source === "rebook" && <Badge color="#7c3aed">Rebooked</Badge>}
+          {!!s.reschedule_count && <Badge color="#0369a1">Rescheduled{s.reschedule_count > 1 ? ` ×${s.reschedule_count}` : ""}</Badge>}
           {outside && (
-            <span title="Outside this interviewer's working hours or in a break. Move it on Day.Schedule; the tracker follows." className="inline-flex">
+            <span title="Outside this interviewer's working hours or in a break. Press Reschedule to move it." className="inline-flex">
               <Badge color="#dc2626">Outside hours</Badge>
             </span>
           )}
@@ -451,10 +491,15 @@ function Row({
             <Button size="sm" variant="outline" disabled={busy} onClick={() => onMark(s, "rejected")} className="hover:border-red-300 hover:text-red-800">
               <XCircle className="text-red-600" /> Rejected
             </Button>
-            <Button size="sm" variant="outline" disabled={busy} onClick={() => onMark(s, "no_show")} title={past ? undefined : "The session hasn't started yet"}>
+            <Button size="sm" variant="outline" disabled={busy} onClick={() => onMark(s, "no_show")}>
               <UserX /> No-show
             </Button>
           </>
+        )}
+        {!s.outcome && (
+          <Button size="sm" variant="outline" disabled={busy} onClick={() => onReschedule(s)} title="Move this session to another free time" className={cn(outside && "border-red-300 text-red-800")}>
+            <CalendarClock /> Reschedule
+          </Button>
         )}
       </div>
     </li>

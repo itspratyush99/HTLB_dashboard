@@ -14,6 +14,7 @@ import { importBookings } from "./import";
 import { fitsHours, hasHours, hoursOn, istParts, toMin, type HostHours, type WorkingHours } from "./hours";
 import { istDate } from "./plan";
 import { loadContext, sendWaiting } from "./sync";
+import { updateSession } from "./session-db";
 
 export interface RealignItem {
   sessionId: string;
@@ -211,16 +212,19 @@ export async function runRealign(db: SupabaseClient, only: string[] | null, dead
     const nowIso = new Date().toISOString();
     // Day.Schedule has emailed the new time; the WhatsApp goes again with it (unless it was never wanted).
     const resend = row?.whatsapp_status !== "skipped";
-    const { error } = await db
-      .from("one_one_sessions")
-      .update({ start_at: to.toISOString(), end_at: end, updated_at: nowIso, ...(resend ? { whatsapp_status: "waiting", whatsapp_sent_at: null, whatsapp_error: null } : {}) })
-      .eq("id", it.sessionId);
-    if (error) out.failed.push({ id: it.sessionId, name: it.name, error: `Moved on Day.Schedule, but the tracker didn't save it: ${error.message}` });
+    const error = await updateSession(db, it.sessionId, {
+      start_at: to.toISOString(),
+      end_at: end,
+      updated_at: nowIso,
+      rescheduled_at: nowIso,
+      ...(resend ? { whatsapp_status: "waiting", whatsapp_kind: "rescheduled", whatsapp_sent_at: null, whatsapp_error: null } : {}),
+    });
+    if (error) out.failed.push({ id: it.sessionId, name: it.name, error: `Moved on Day.Schedule, but the tracker didn't save it: ${error}` });
     else out.moved.push({ id: it.sessionId, name: it.name, from: it.from, to: to.toISOString(), interviewer: it.interviewer });
   }
   if (out.moved.length && Date.now() < deadline) {
     const ctx = await loadContext(db, new Date());
-    out.whatsapp = await sendWaiting(ctx, deadline);
+    out.whatsapp = await sendWaiting(ctx, deadline, out.moved.map((m) => m.id));
   }
   return out;
 }

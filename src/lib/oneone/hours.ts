@@ -106,3 +106,42 @@ export function fitsHours(h: HostHours | undefined, start: Date, minutes: number
 export function hasHours(h: HostHours | undefined): h is HostHours {
   return !!h && (h.days.some((d) => d.length > 0) || Object.values(h.dates).some((d) => d.length > 0));
 }
+
+const hm = (m: number) => `${String(Math.floor(m / 60)).padStart(2, "0")}:${String(m % 60).padStart(2, "0")}`;
+
+/** One day's ranges with the breaks cut out ("12:30–17:00" minus "15:00–15:40" → two ranges). */
+export function minusBreaks(ranges: Range[], breaks: Range[]): Range[] {
+  let out = ranges.map((x) => [toMin(x.from), toMin(x.to)] as [number, number]);
+  for (const b of breaks) {
+    const [bf, bt] = [toMin(b.from), toMin(b.to)];
+    out = out.flatMap(([f, t]) => {
+      if (bt <= f || bf >= t) return [[f, t] as [number, number]];
+      const parts: [number, number][] = [];
+      if (bf > f) parts.push([f, bf]);
+      if (bt < t) parts.push([bt, t]);
+      return parts;
+    });
+  }
+  return out.filter(([f, t]) => t > f).sort((a, b) => a[0] - b[0]).map(([f, t]) => ({ from: hm(f), to: hm(t) }));
+}
+
+const DS_DAYS = ["SUN", "MON", "TUE", "WED", "THU", "FRI", "SAT"];
+
+/**
+ * The tracker's hours as a Day.Schedule schedule: each weekday with the breaks cut out, plus the date
+ * exceptions from `today` on. Day.Schedule then offers and accepts exactly the same times.
+ */
+export function toDayScheduleAvailability(h: HostHours, today: string) {
+  const week = DS_DAYS.map((day, i) => {
+    const times = minusBreaks(h.days[i] ?? [], h.breaks);
+    return { day, is_available: times.length > 0, times: times.length ? times.map((t) => ({ start: t.from, end: t.to })) : [{ start: "09:00", end: "17:00" }] };
+  });
+  const dates = Object.entries(h.dates)
+    .filter(([d]) => d >= today)
+    .sort(([a], [b]) => a.localeCompare(b))
+    .map(([day, rs]) => {
+      const times = minusBreaks(rs, h.breaks);
+      return { day, is_available: times.length > 0, times: times.length ? times.map((t) => ({ start: t.from, end: t.to })) : [{ start: "09:00", end: "17:00" }] };
+    });
+  return [...week, ...dates];
+}

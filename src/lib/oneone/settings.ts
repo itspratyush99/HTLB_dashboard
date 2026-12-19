@@ -9,6 +9,8 @@ export interface OneOneCampaign {
   campaign: string;
   /** Used after "Rebook" (a no-show booked again). Same template values. "" = use `campaign`. */
   rebookCampaign: string;
+  /** Used when a session moves to another time ("Reschedule", or moved on Day.Schedule). "" = use `campaign`. */
+  rescheduleCampaign: string;
   /** Header image of the template (https link to the image itself). "" = none. */
   mediaUrl: string;
   /**
@@ -62,8 +64,8 @@ export const DEFAULT_ONEONE: OneOneSettings = {
   sendToHour: 21,
   maxPerRun: 12,
   campaigns: {
-    HOS: { campaign: "", rebookCampaign: "", mediaUrl: DEFAULT_MEDIA.HOS, params: DEFAULT_PARAMS },
-    ZBM: { campaign: "", rebookCampaign: "", mediaUrl: DEFAULT_MEDIA.ZBM, params: DEFAULT_PARAMS },
+    HOS: { campaign: "", rebookCampaign: "", rescheduleCampaign: "", mediaUrl: DEFAULT_MEDIA.HOS, params: DEFAULT_PARAMS },
+    ZBM: { campaign: "", rebookCampaign: "", rescheduleCampaign: "", mediaUrl: DEFAULT_MEDIA.ZBM, params: DEFAULT_PARAMS },
   },
 };
 
@@ -79,10 +81,22 @@ function readCampaign(v: unknown, role: Role): OneOneCampaign {
   return {
     campaign: str(o.campaign, 120),
     rebookCampaign: str(o.rebookCampaign, 120),
+    rescheduleCampaign: str(o.rescheduleCampaign, 120),
     mediaUrl: typeof o.mediaUrl === "string" ? o.mediaUrl.trim().slice(0, 1000) : DEFAULT_MEDIA[role],
     params,
   };
 }
+
+export type WhatsAppKind = "aligned" | "rescheduled" | "rebooked";
+
+/** The campaign for one kind of 1:1 message (falls back to the first-booking campaign). */
+export function campaignFor(c: OneOneCampaign, kind: WhatsAppKind | null | undefined): string {
+  if (kind === "rescheduled" && c.rescheduleCampaign) return c.rescheduleCampaign;
+  if (kind === "rebooked" && c.rebookCampaign) return c.rebookCampaign;
+  return c.campaign;
+}
+
+export const KIND_LABEL: Record<WhatsAppKind, string> = { aligned: "1:1 aligned", rescheduled: "1:1 rescheduled", rebooked: "1:1 rebooked" };
 
 /** Reads the saved value (any shape) into complete settings. */
 export function readOneOne(value: unknown): OneOneSettings {

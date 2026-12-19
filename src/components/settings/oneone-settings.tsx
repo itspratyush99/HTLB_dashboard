@@ -89,10 +89,10 @@ export function OneOneSettingsPanel({ data }: { data: OneOneSettingsData }) {
     toast.success("Interviewers saved");
     start(() => router.refresh());
   }
-  async function test(role: Role, rebook = false) {
+  async function test(role: Role, kind: "aligned" | "rebooked" | "rescheduled" = "aligned") {
     if (dirty) return toast.error("Save the settings first.");
-    setTesting(rebook ? `${role}-rebook` : role);
-    const r = await sendOneOneTest({ role, mobile: testMobile, rebook });
+    setTesting(kind === "aligned" ? role : `${role}-${kind}`);
+    const r = await sendOneOneTest({ role, mobile: testMobile, kind });
     setTesting(null);
     if (r.ok) toast.success(`Test sent to ${r.to}`, { description: "With your name, tomorrow 11 AM and a sample Zoom link." });
     else toast.error("Test not sent", { description: r.error });
@@ -203,6 +203,11 @@ export function OneOneSettingsPanel({ data }: { data: OneOneSettingsData }) {
                   <span className="font-normal text-muted-foreground">Empty = the campaign above is used for rebooked people too.</span>
                 </label>
                 <label className="grid gap-1 text-xs font-medium">
+                  After &quot;Reschedule&quot; (optional)
+                  <Input value={c.rescheduleCampaign} onChange={(e) => setCamp(role, { rescheduleCampaign: e.target.value })} placeholder={`campaign with htlb_1on1_${role.toLowerCase()}_rescheduled`} className="font-mono text-xs" />
+                  <span className="font-normal text-muted-foreground">Sent when a session moves to another time (Reschedule button, working hours, or moved on Day.Schedule). Empty = the campaign above.</span>
+                </label>
+                <label className="grid gap-1 text-xs font-medium">
                   Header image link
                   <Input value={c.mediaUrl} onChange={(e) => setCamp(role, { mediaUrl: e.target.value })} placeholder="https://… (the image itself)" className="font-mono text-xs" />
                   {c.mediaUrl && <span className="truncate font-normal text-muted-foreground">{decodeURIComponent(c.mediaUrl.split("/").pop() ?? "")}</span>}
@@ -238,8 +243,13 @@ export function OneOneSettingsPanel({ data }: { data: OneOneSettingsData }) {
                     {testing === role ? <Loader2 className="animate-spin" /> : <Send />} Send test
                   </Button>
                   {c.rebookCampaign && (
-                    <Button size="sm" variant="ghost" disabled={!data.env.aisensy || testing !== null || !testMobile.trim()} onClick={() => test(role, true)}>
-                      {testing === `${role}-rebook` ? <Loader2 className="animate-spin" /> : <Send />} Test rebook
+                    <Button size="sm" variant="ghost" disabled={!data.env.aisensy || testing !== null || !testMobile.trim()} onClick={() => test(role, "rebooked")}>
+                      {testing === `${role}-rebooked` ? <Loader2 className="animate-spin" /> : <Send />} Test rebook
+                    </Button>
+                  )}
+                  {c.rescheduleCampaign && (
+                    <Button size="sm" variant="ghost" disabled={!data.env.aisensy || testing !== null || !testMobile.trim()} onClick={() => test(role, "rescheduled")}>
+                      {testing === `${role}-rescheduled` ? <Loader2 className="animate-spin" /> : <Send />} Test reschedule
                     </Button>
                   )}
                 </div>
