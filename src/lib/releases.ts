@@ -1,7 +1,7 @@
 /**
  * Every update of the HTLB Candidate Tracker is named after a flower, in alphabetical order
  * (the way Android used sweets: Lollipop, KitKat…). Add the next release at the top.
- * Next names: Tulip, Ushiki, Violet…
+ * Next names: Ushiki, Violet, Wisteria…
  */
 export interface Release {
   name: string;
@@ -10,6 +10,17 @@ export interface Release {
 }
 
 export const RELEASES: Release[] = [
+  {
+    name: "Tulip",
+    date: "2026-12-19",
+    highlights: [
+      "Reschedule button on every 1:1: pick a free time and the session moves on Day.Schedule and in the tracker at once, with a \"rescheduled\" WhatsApp",
+      "Rebook moves the person to their new time: the old no-show no longer sits on the list",
+      "Three WhatsApps for 1:1s: first booking, rescheduled and rebooked",
+      "Working hours saved in the tracker are written to Day.Schedule too, so both always offer the same times",
+      "The 1:1 tab follows Day.Schedule by itself (on opening and every 2 minutes): new, moved and cancelled sessions show without Sync now",
+    ],
+  },
   {
     name: "Sunflower",
     date: "2026-12-19",

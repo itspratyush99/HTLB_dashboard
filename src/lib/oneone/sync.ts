@@ -17,9 +17,10 @@ import { campaignMedia } from "@/lib/whatsapp/campaigns";
 import { createBooking, dayScheduleKeySet, findBookingsByEmail, getAvailability, getBooking, hostOf, isOneOneBooking } from "./dayschedule";
 import { canSendNow, istDate, pickSlot, planBookings, sessionParams, sheetToRoles, type AlignWhy, type Availability, type BookingPick, type ExistingSession } from "./plan";
 import { identifyRows, type ContactCandidate, type Decision, type NameCandidate, type ReviewDraft } from "./identify";
-import { readOneOne, type OneOneSettings } from "./settings";
+import { campaignFor, KIND_LABEL, readOneOne, type OneOneSettings, type WhatsAppKind } from "./settings";
 import { fitsHours, HOURS_KEY, readHours, type WorkingHours } from "./hours";
-import { importWindow, type ImportSummary } from "./import";
+import { reconcileUpcoming, type ImportSummary } from "./import";
+import { insertSessions } from "./session-db";
 
 const ROLES: Role[] = ["HOS", "ZBM"];
 
@@ -198,7 +199,7 @@ export async function bookOne(ctx: SyncContext, t: BookTarget): Promise<{ ok: tr
 
   // 3. Save it in the tracker.
   const iv = interviewerFor(ctx, booking.userId);
-  const { error } = await ctx.db.from("one_one_sessions").insert({
+  const insertError = await insertSessions(ctx.db, [{
     candidate_id: t.candidateId,
     role: t.role,
     candidate_name: t.name,
@@ -215,7 +216,9 @@ export async function bookOne(ctx: SyncContext, t: BookTarget): Promise<{ ok: tr
     test_percentage: t.percentage,
     test_submitted_at: t.submittedAt,
     whatsapp_status: linked ? "skipped" : "waiting",
-  });
+    whatsapp_kind: t.rebookOf ? "rebooked" : "aligned",
+  }]);
+  const error = insertError ? { message: insertError } : null;
   if (error) {
     if (/duplicate key/i.test(error.message)) return { ok: false, error: `Day.Schedule booking #${booking.id} is already linked to another tracker record (same email?). Check it by hand.` };
     return { ok: false, error: `Booked on Day.Schedule (#${booking.id}) but couldn't save it: ${error.message}. Check Day.Schedule before booking again.` };
@@ -233,7 +236,7 @@ export async function bookOne(ctx: SyncContext, t: BookTarget): Promise<{ ok: tr
 }
 
 /** Sends the waiting "1:1 aligned" WhatsApps (daytime only). */
-export async function sendWaiting(ctx: SyncContext, deadline: number): Promise<SyncSummary["whatsapp"]> {
+export async function sendWaiting(ctx: SyncContext, deadline: number, onlyIds?: string[]): Promise<SyncSummary["whatsapp"]> {
   const out: SyncSummary["whatsapp"] = { sent: 0, failed: 0, waiting: 0 };
   const { db, settings } = ctx;
   const { count } = await db.from("one_one_sessions").select("id", { count: "exact", head: true }).eq("whatsapp_status", "waiting").eq("canceled", false);
@@ -243,13 +246,15 @@ export async function sendWaiting(ctx: SyncContext, deadline: number): Promise<S
   if (!aiSensyKeySet()) return { ...out, held: "AISENSY_API_KEY is missing in Vercel." };
   if (!canSendNow(ctx.now, settings)) return { ...out, held: `Outside sending hours: messages wait until ${settings.sendFromHour}:00 IST.` };
 
-  const { data } = await db
+  let q = db
     .from("one_one_sessions")
-    .select("id, candidate_id, role, candidate_name, phone, start_at, join_url, dayschedule_booking_id, interviewer_id, created_at, source")
+    .select("*")
     .eq("whatsapp_status", "waiting")
     .eq("canceled", false)
     .order("start_at")
     .limit(40);
+  if (onlyIds?.length) q = q.in("id", onlyIds);
+  const { data } = await q;
   const batch = crypto.randomUUID();
   for (const s of data ?? []) {
     if (Date.now() > deadline) break;
@@ -260,7 +265,10 @@ export async function sendWaiting(ctx: SyncContext, deadline: number): Promise<S
       continue;
     }
     const camp = settings.campaigns[s.role as Role];
-    if (!camp?.campaign) continue; // no template for this role yet: keep waiting
+    // aligned (first booking) · rescheduled (moved) · rebooked (after a no-show)
+    const kind: WhatsAppKind = (s.whatsapp_kind as WhatsAppKind | null) ?? (s.source === "rebook" ? "rebooked" : "aligned");
+    const campaignName = camp ? campaignFor(camp, kind) : "";
+    if (!campaignName) continue; // no template for this role yet: keep waiting
     let link = (s.join_url as string | null) ?? null;
     if (!link && s.dayschedule_booking_id) {
       try {
@@ -281,8 +289,6 @@ export async function sendWaiting(ctx: SyncContext, deadline: number): Promise<S
     }
     const iv = ctx.interviewers.find((i) => i.id === s.interviewer_id)?.name ?? null;
     const params = sessionParams(camp.params, { name: s.candidate_name as string, start, link, interviewer: iv, role: s.role as string });
-    // A no-show booked again gets the "rebooked" template when one is set.
-    const campaignName = s.source === "rebook" && camp.rebookCampaign ? camp.rebookCampaign : camp.campaign;
     const r = await sendAiSensy({
       campaignName,
       destination: `91${phone}`,
@@ -302,7 +308,7 @@ export async function sendWaiting(ctx: SyncContext, deadline: number): Promise<S
       role: s.role,
       destination: `91${phone}`,
       campaign: campaignName,
-      campaign_label: s.source === "rebook" ? "1:1 rebooked" : "1:1 aligned",
+      campaign_label: KIND_LABEL[kind],
       template_params: params,
       batch_id: batch,
       status: r.ok ? "sent" : "failed",
@@ -333,11 +339,7 @@ export async function runSync(db: SupabaseClient, values: unknown[][] | null, tr
     // 0. Day.Schedule → tracker: sessions booked by hand show up too, and nobody gets booked twice.
     if (dayScheduleKeySet()) {
       try {
-        const r = await importWindow(ctx, {
-          start: istDate(new Date(now.getTime() - 2 * 86_400_000)),
-          end: istDate(new Date(now.getTime() + 21 * 86_400_000)),
-          deadline: started + 12_000,
-        });
+        const r = { out: await reconcileUpcoming(ctx, { deadline: started + 20_000 }) };
         const { notInTracker, ...rest } = r.out;
         summary.dsImport = { ...rest, notInTracker: notInTracker.length, notInTrackerNames: notInTracker.slice(0, 20).map((x) => x.name) };
       } catch (e) {

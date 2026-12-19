@@ -69,7 +69,14 @@ export function WorkingHoursPanel({ hours, interviewers, onSaved }: { hours: Wor
     const r = await saveWorkingHours(h);
     setSaving(false);
     if (!r.ok) return toast.error("Not saved", { description: r.error });
-    toast.success("Working hours saved", { description: "The next booking follows them. Checking booked sessions…" });
+    const ds = r.dayschedule;
+    if (ds?.failed.length) {
+      toast.warning("Saved in the tracker, but Day.Schedule wasn't updated for everyone", { description: ds.failed.join(" · ") });
+    } else {
+      toast.success("Working hours saved", {
+        description: `${ds?.updated.length ? `Day.Schedule updated too (${ds.updated.join(", ")}). ` : ""}The next booking follows them. Checking booked sessions…`,
+      });
+    }
     start(() => router.refresh());
     onSaved?.();
   }
@@ -97,7 +104,7 @@ export function WorkingHoursPanel({ hours, interviewers, onSaved }: { hours: Wor
         <div className="grid gap-5 border-t border-black/5 px-4 py-4 sm:px-5">
           <p className="text-xs text-muted-foreground">
             New automatic bookings (and Rebook) only go inside these hours, never in a break, and only for interviewers switched on above. Sessions are 10 minutes. A date exception
-            replaces that day&apos;s hours (or makes it a day off). Day.Schedule must also show the slot as free.
+            replaces that day&apos;s hours (or makes it a day off). Saving also writes these hours to each interviewer&apos;s Day.Schedule schedule, so change hours here, not on Day.Schedule.
           </p>
           <div className="flex flex-wrap gap-1.5">
             {active.map((i) => (
