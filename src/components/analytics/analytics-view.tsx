@@ -13,6 +13,7 @@ import { BRAND } from "@/lib/brand";
 import { cn } from "@/lib/utils";
 import { Badge } from "@/components/ui/badge";
 import { Input } from "@/components/ui/input";
+import { OneOneResults } from "./oneone-results";
 
 /* Chart colours (validated reference palette): one series hue, recessive chrome, reserved status red. */
 const SERIES = BRAND.forestLight;
@@ -26,7 +27,7 @@ const addDays = (day: string, n: number) => new Date(Date.parse(`${day}T00:00:00
 const shortDay = (day: string) => formatDate(day).slice(0, 6).replace("-", " "); // "16 Nov"
 const roleLink = (role: string, f: object) => `/${role.toLowerCase()}?f=${encodeURIComponent(JSON.stringify(f))}`;
 
-export function AnalyticsView({ interviewers }: { interviewers: Interviewer[] }) {
+export function AnalyticsView({ interviewers, showOneOne = false }: { interviewers: Interviewer[]; showOneOne?: boolean }) {
   const supabase = useMemo(() => createClient(), []);
   const [role, setRole] = useState<RoleChoice>("BOTH");
   const [to, setTo] = useState(istToday);
@@ -119,6 +120,7 @@ export function AnalyticsView({ interviewers }: { interviewers: Interviewer[] })
       ) : (
         <div className={cn("flex flex-col gap-6 transition-opacity", loading && "opacity-60")}>
           <Insights data={data} role={role} interviewerId={interviewerId} />
+          {showOneOne && <OneOneResults from={from} to={to} role={role === "BOTH" ? null : role} />}
           <Daily data={data} />
           <div className="grid gap-6 xl:grid-cols-2">
             <Funnel data={data} />
