@@ -61,7 +61,7 @@ export const RealignPanel = forwardRef<RealignHandle, { outsideCount: number }>(
     setMoving(false);
     (failed.length ? toast.error : toast.success)(`${moved} session${moved === 1 ? "" : "s"} moved`, {
       description: [
-        moved ? "Day.Schedule emailed the new times." : "Nothing was changed.",
+        moved ? "Same Zoom links, new times: the WhatsApps went out." : "Nothing was changed.",
         wa.sent ? `${wa.sent} WhatsApp sent with the new time.` : wa.held ? `WhatsApp: ${wa.held}` : null,
         failed.length ? `Not moved: ${failed.slice(0, 3).join(" · ")}` : null,
       ]
@@ -92,7 +92,7 @@ export const RealignPanel = forwardRef<RealignHandle, { outsideCount: number }>(
         <CalendarSync className="size-4 text-red-700" />
         <span className="font-semibold">Sessions outside working hours</span>
         <span className="text-xs text-muted-foreground">
-          {items ? `${items.length} found` : `${outsideCount} on this page`} · each moves to the same interviewer&apos;s next free time; Day.Schedule emails them and the WhatsApp goes again
+          {items ? `${items.length} found` : `${outsideCount} on this page`} · each moves to the same interviewer&apos;s next free time; the WhatsApp goes again
         </span>
         <div className="ml-auto flex gap-2">
           {!items && (

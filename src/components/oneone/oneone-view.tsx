@@ -2,7 +2,7 @@
 
 import { useEffect, useMemo, useRef, useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
-import { AlertTriangle, CalendarClock, Check, CheckCircle2, ChevronDown, Clock, Loader2, MessageCircle, RefreshCw, RotateCcw, UserX, Video, XCircle } from "lucide-react";
+import { AlertTriangle, CalendarClock, Check, CheckCircle2, ChevronDown, Clock, Loader2, BellRing, MessageCircle, RefreshCw, RotateCcw, UserX, Video, XCircle } from "lucide-react";
 import { toast } from "sonner";
 import type { Interviewer, Stage } from "@/lib/candidates/types";
 import type { Viewer } from "@/lib/viewer";
@@ -36,6 +36,10 @@ export interface OneOneSession {
   /** With 0023_reschedule.sql. */
   reschedule_count?: number | null;
   whatsapp_kind?: "aligned" | "rescheduled" | "rebooked" | null;
+  /** With 0024_reminders.sql. */
+  reminder_status?: "sent" | "failed" | "skipped" | null;
+  reminder_sent_at?: string | null;
+  reminder_error?: string | null;
 }
 
 export interface AutoBookHost {
@@ -45,6 +49,8 @@ export interface AutoBookHost {
   is_active: boolean;
   dayschedule_user_id: number | null;
   auto_book: boolean;
+  /** Zoom attached (Settings → Zoom). */
+  zoom?: boolean;
 }
 
 export interface OneOneNumbers {
@@ -176,7 +182,7 @@ export function OneOneView(props: {
     const r = await rebook({ sessionId: s.id });
     setBusy(null);
     if (!r.ok) return toast.error("Couldn't rebook", { description: r.error });
-    toast.success(`${s.candidate_name} rebooked`, { description: `${whenLabel(r.at)} with ${r.interviewer ?? "an interviewer"}. Day.Schedule emailed them and the "rebooked" WhatsApp went out (9 am – 9 pm).` });
+    toast.success(`${s.candidate_name} rebooked`, { description: `${whenLabel(r.at)} with ${r.interviewer ?? "an interviewer"}. The "rebooked" WhatsApp with the Zoom link went out (9 am – 9 pm).` });
     start(() => router.refresh());
   }
 
@@ -360,7 +366,7 @@ function AutoBookPanel({ hosts }: { hosts: AutoBookHost[] }) {
           disabled={busy !== null || pending}
           onClick={() => toggle(h)}
           aria-pressed={h.auto_book}
-          title={h.auto_book ? `Click to stop automatic 1:1s for ${h.name}` : h.dayschedule_user_id ? `Click to give ${h.name} automatic 1:1s` : `${h.name} has no Day.Schedule host id yet (Settings → 1:1)`}
+          title={h.auto_book ? `Click to stop automatic 1:1s for ${h.name}` : h.zoom ? `Click to give ${h.name} automatic 1:1s` : `${h.name} hasn't attached Zoom yet (Settings → Zoom)`}
           className={cn(
             "inline-flex items-center gap-1.5 rounded-full border px-3 py-1 text-xs font-medium transition-colors",
             h.auto_book ? "border-primary/30 bg-primary text-white" : "border-black/10 bg-white/60 text-muted-foreground hover:bg-white",
@@ -368,6 +374,7 @@ function AutoBookPanel({ hosts }: { hosts: AutoBookHost[] }) {
         >
           {busy === h.id ? <Loader2 className="size-3 animate-spin" /> : h.auto_book ? <Check className="size-3" /> : <span className="size-3 rounded-full border border-current" />}
           {h.name}
+          {!h.zoom && <span className="rounded-full bg-amber-100 px-1.5 text-[10px] text-amber-900">no Zoom</span>}
         </button>
       ))}
       <span className="text-xs text-muted-foreground">
@@ -455,6 +462,20 @@ function Row({
           <span title={wa.label} className={cn("inline-flex", wa.cls)}>
             <MessageCircle className="size-3.5" />
           </span>
+          {s.reminder_status && (
+            <span
+              title={
+                s.reminder_status === "sent"
+                  ? `Reminder sent${s.reminder_sent_at ? ` at ${timeLabel(s.reminder_sent_at)}` : ""}`
+                  : s.reminder_status === "failed"
+                    ? `Reminder failed: ${s.reminder_error ?? ""}`
+                    : `No reminder: ${s.reminder_error ?? ""}`
+              }
+              className={cn("inline-flex", s.reminder_status === "sent" ? "text-emerald-700" : s.reminder_status === "failed" ? "text-red-700" : "text-muted-foreground")}
+            >
+              <BellRing className="size-3.5" />
+            </span>
+          )}
         </div>
         <div className="mt-0.5 flex flex-wrap items-center gap-x-3 text-xs text-muted-foreground">
           {s.phone && <a href={`tel:+91${s.phone}`} className="tabular-nums hover:underline">+91 {s.phone}</a>}
@@ -627,7 +648,7 @@ function Runs({ runs }: { runs: OneOneRun[] }) {
                   s.bookingErrors?.length ? `${s.bookingErrors.length} failed: ${s.bookingErrors.map((e) => `${e.name} (${e.error})`).join("; ")}` : null,
                   s.plan?.noEmail ? `${s.plan.noEmail} without email: ${(s.noEmail ?? []).slice(0, 8).map((x) => x.name).join(", ")}${(s.noEmail?.length ?? 0) > 8 ? "…" : ""}` : null,
                   s.whatsapp ? `WhatsApp ${s.whatsapp.sent} sent, ${s.whatsapp.failed} failed, ${s.whatsapp.waiting} waiting` : null,
-                  s.noSlot ? `No free Day.Schedule slot in the next 10 days: ${Object.entries(s.noSlot).map(([k, v]) => `${v} ${k}`).join(", ")} waiting (open more hours on Day.Schedule)` : null,
+                  s.noSlot ? `No free time in the next 10 days: ${Object.entries(s.noSlot).map(([k, v]) => `${v} ${k}`).join(", ")} waiting (open more working hours, or switch on / attach Zoom for more interviewers)` : null,
                   s.whatsapp?.held ?? null,
                   s.bookingOff ?? null,
                   s.error ?? null,

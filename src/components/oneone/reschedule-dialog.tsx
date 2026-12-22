@@ -15,7 +15,7 @@ const timeLabel = (iso: string) => new Intl.DateTimeFormat("en-IN", { timeZone: 
 const whenLabel = (iso: string) => `${dayLabel(iso)}, ${timeLabel(iso)}`;
 
 /**
- * Pick a new time for one session. Only times that are free on Day.Schedule and inside the
+ * Pick a new time for one session. Only times that are free for the interviewer and inside the
  * interviewer's working hours are offered, so the move can't be refused. The first one is the
  * next free time.
  */
@@ -67,7 +67,7 @@ export function RescheduleDialog({
     setSaving(false);
     if (!r.ok) return toast.error("Not rescheduled", { description: r.error });
     const wa = r.whatsapp.sent ? "The rescheduled WhatsApp was sent." : r.whatsapp.failed ? "The WhatsApp failed: see the message icon." : r.whatsapp.held ? `WhatsApp: ${r.whatsapp.held}` : "The WhatsApp goes out shortly.";
-    toast.success(`${session.candidate_name} moved to ${whenLabel(r.at)}`, { description: `Day.Schedule emailed the new time. ${wa}` });
+    toast.success(`${session.candidate_name} moved to ${whenLabel(r.at)}`, { description: `Same Zoom link, new time. ${wa}` });
     onDone();
   }
 
@@ -77,8 +77,8 @@ export function RescheduleDialog({
         <DialogHeader>
           <DialogTitle>Reschedule {session?.candidate_name}</DialogTitle>
           <DialogDescription>
-            Now {session ? whenLabel(session.start_at) : ""} with {session?.interviewer}. The same Day.Schedule booking moves (same Zoom link), the old time is freed, and the
-            person gets the &quot;rescheduled&quot; WhatsApp and Day.Schedule&apos;s email.
+            Now {session ? whenLabel(session.start_at) : ""} with {session?.interviewer}. The same meeting moves (same Zoom link), the old time is freed, and the
+            person gets the &quot;rescheduled&quot; WhatsApp with the new time.
           </DialogDescription>
         </DialogHeader>
 
@@ -86,7 +86,7 @@ export function RescheduleDialog({
           <p className="rounded-2xl bg-red-50 p-3 text-sm text-red-800">{error}</p>
         ) : !times ? (
           <p className="flex items-center gap-2 text-sm text-muted-foreground">
-            <Loader2 className="size-4 animate-spin" /> Finding free times on Day.Schedule…
+            <Loader2 className="size-4 animate-spin" /> Finding free times…
           </p>
         ) : !times.length ? (
           <p className="text-sm text-muted-foreground">No free time for {session?.interviewer} inside the working hours in the next 2 weeks.</p>

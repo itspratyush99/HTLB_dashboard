@@ -6,7 +6,9 @@
  */
 import "server-only";
 import type { Role } from "@/lib/naukri/types";
-import { getAvailability, rescheduleBooking } from "./dayschedule";
+import { dayScheduleKeySet, getAvailability, rescheduleBooking } from "./dayschedule";
+import { busyFromSessions, inHouseAvailability } from "./slots";
+import { moveMeeting, toCreds } from "./zoom";
 import { fitsHours, hasHours } from "./hours";
 import { istDate } from "./plan";
 import type { WhatsAppKind } from "./settings";
@@ -25,10 +27,17 @@ export interface SessionToMove {
   end_at: string | null;
   outcome: string | null;
   reschedule_count?: number | null;
+  /** With 0025_zoom.sql. */
+  provider?: "zoom" | "dayschedule" | null;
+  zoom_meeting_id?: string | null;
 }
 
 export const SESSION_COLUMNS =
   "id, candidate_id, candidate_name, role, interviewer_id, dayschedule_booking_id, dayschedule_user_id, start_at, end_at, outcome, canceled";
+/** Extra columns from later SQL files (read when they exist). */
+export const SESSION_COLUMNS_NEW = "reschedule_count, provider, zoom_meeting_id";
+
+const isZoom = (s: SessionToMove) => s.provider === "zoom" || !!s.zoom_meeting_id;
 
 export const minutesOf = (s: { start_at: string; end_at: string | null }) =>
   s.end_at ? Math.max(5, Math.round((Date.parse(s.end_at) - Date.parse(s.start_at)) / 60_000)) : 10;
@@ -41,12 +50,35 @@ const SOONEST_MIN = 30;
  * tracker's working hours, at least 30 minutes away, over the next `days` days.
  */
 export async function freeTimes(ctx: SyncContext, s: SessionToMove, days = 14): Promise<string[]> {
-  const host = Number(s.dayschedule_user_id) || Number(ctx.interviewers.find((i) => i.id === s.interviewer_id)?.dayschedule_user_id) || 0;
-  if (!host) return [];
   const now = Date.now();
-  const avail = await getAvailability(ctx.settings.resources[s.role], istDate(new Date(now)), istDate(new Date(now + days * 86_400_000)));
   const h = s.interviewer_id !== null ? ctx.hours.hosts[String(s.interviewer_id)] : undefined;
   const minutes = minutesOf(s);
+
+  // Zoom (in-house), or a Day.Schedule session once Day.Schedule is gone: the tracker's own calendar.
+  if (isZoom(s) || !dayScheduleKeySet()) {
+    if (s.interviewer_id === null || !hasHours(h)) return [];
+    const { data } = await ctx.db
+      .from("one_one_sessions")
+      .select("id, interviewer_id, start_at, end_at")
+      .eq("canceled", false)
+      .eq("interviewer_id", s.interviewer_id)
+      .neq("id", s.id)
+      .gte("start_at", `${istDate(new Date(now))}T00:00:00+05:30`);
+    const rows = (data ?? []) as { interviewer_id: number | null; start_at: string; end_at: string | null }[];
+    const avail = inHouseAvailability({
+      hours: ctx.hours.hosts,
+      interviewers: [s.interviewer_id],
+      busy: busyFromSessions(rows),
+      from: new Date(now + SOONEST_MIN * 60_000),
+      days,
+      minutes,
+    });
+    return avail.slots.flatMap((d) => d.hours.map((x) => x.time)).filter((t) => Date.parse(t) !== Date.parse(s.start_at));
+  }
+
+  const host = Number(s.dayschedule_user_id) || Number(ctx.interviewers.find((i) => i.id === s.interviewer_id)?.dayschedule_user_id) || 0;
+  if (!host) return [];
+  const avail = await getAvailability(ctx.settings.resources[s.role], istDate(new Date(now)), istDate(new Date(now + days * 86_400_000)));
   const out = new Set<string>();
   for (const d of avail.slots ?? []) {
     for (const slot of d.hours ?? []) {
@@ -77,14 +109,36 @@ export async function moveSession(
   const startMs = Date.parse(a.start);
   if (!Number.isFinite(startMs)) return { ok: false, error: "Choose a time." };
   if (startMs < Date.now() + 5 * 60_000) return { ok: false, error: "Choose a time in the future." };
-  if (!s.dayschedule_booking_id) return { ok: false, error: "This session has no Day.Schedule booking to move." };
   const minutes = minutesOf(s);
   const end = new Date(startMs + minutes * 60_000).toISOString();
-  try {
-    await rescheduleBooking(Number(s.dayschedule_booking_id), { start: new Date(startMs).toISOString(), end, reason: a.reason });
-  } catch (e) {
-    const msg = e instanceof Error ? e.message : String(e);
-    return { ok: false, error: /taken|not available|unavailable|another slot/i.test(msg) ? `Day.Schedule says that time isn't free any more. Pick another one. (${msg})` : msg };
+  if (isZoom(s)) {
+    // Same Zoom meeting, same link: only the time changes (it shows moved in the interviewer's Zoom).
+    const conn = s.interviewer_id !== null ? ctx.zoom.get(s.interviewer_id) : undefined;
+    if (!conn || !s.zoom_meeting_id) return { ok: false, error: "This interviewer's Zoom isn't attached any more (Settings → Zoom)." };
+    // Nobody else of this interviewer at that time.
+    const { data: clash } = await ctx.db
+      .from("one_one_sessions")
+      .select("id")
+      .eq("canceled", false)
+      .eq("interviewer_id", s.interviewer_id!)
+      .neq("id", s.id)
+      .lt("start_at", end)
+      .gt("end_at", new Date(startMs).toISOString())
+      .limit(1);
+    if (clash?.length) return { ok: false, error: "That time was just taken. Pick another one." };
+    try {
+      await moveMeeting(toCreds(conn), s.zoom_meeting_id, { start: new Date(startMs), minutes });
+    } catch (e) {
+      return { ok: false, error: e instanceof Error ? e.message : String(e) };
+    }
+  } else {
+    if (!s.dayschedule_booking_id) return { ok: false, error: "This session has no booking to move." };
+    try {
+      await rescheduleBooking(Number(s.dayschedule_booking_id), { start: new Date(startMs).toISOString(), end, reason: a.reason });
+    } catch (e) {
+      const msg = e instanceof Error ? e.message : String(e);
+      return { ok: false, error: /taken|not available|unavailable|another slot/i.test(msg) ? `Day.Schedule says that time isn't free any more. Pick another one. (${msg})` : msg };
+    }
   }
 
   const nowIso = new Date().toISOString();

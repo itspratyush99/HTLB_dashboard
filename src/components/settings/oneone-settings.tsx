@@ -89,7 +89,7 @@ export function OneOneSettingsPanel({ data }: { data: OneOneSettingsData }) {
     toast.success("Interviewers saved");
     start(() => router.refresh());
   }
-  async function test(role: Role, kind: "aligned" | "rebooked" | "rescheduled" = "aligned") {
+  async function test(role: Role, kind: "aligned" | "rebooked" | "rescheduled" | "reminder" = "aligned") {
     if (dirty) return toast.error("Save the settings first.");
     setTesting(kind === "aligned" ? role : `${role}-${kind}`);
     const r = await sendOneOneTest({ role, mobile: testMobile, kind });
@@ -132,6 +132,21 @@ export function OneOneSettingsPanel({ data }: { data: OneOneSettingsData }) {
         </ul>
 
         <div className="grid gap-4 sm:grid-cols-2">
+          <label className="grid gap-1 text-xs font-medium sm:col-span-2">
+            New 1:1s are made with
+            <select
+              className="h-9 w-full max-w-md rounded-lg border border-black/10 bg-white/80 px-2 text-sm font-normal"
+              value={s.provider}
+              onChange={(e) => set({ provider: e.target.value === "zoom" ? "zoom" : "dayschedule" })}
+            >
+              <option value="dayschedule">Day.Schedule (as before)</option>
+              <option value="zoom">Zoom, in-house (each interviewer&apos;s own Zoom; Settings → Zoom)</option>
+            </select>
+            <span className="font-normal text-muted-foreground">
+              Switch to Zoom once your Zoom is attached and a test meeting worked (Settings → Zoom → Test meeting). In-house: the tracker finds the next free time in the working hours and makes the meeting in that interviewer&apos;s Zoom; the WhatsApp carries the link.
+              Sessions already booked on Day.Schedule keep their links and finish as before.
+            </span>
+          </label>
           <label className="flex items-center gap-2 text-sm font-medium">
             <input type="checkbox" className="size-4 accent-primary" checked={s.bookingOn} onChange={(e) => set({ bookingOn: e.target.checked })} />
             Book 1:1s automatically
@@ -152,6 +167,11 @@ export function OneOneSettingsPanel({ data }: { data: OneOneSettingsData }) {
           <label className="grid gap-1 text-xs font-medium">
             Earliest start after booking (minutes)
             <Input type="number" min={0} value={s.leadMinutes} onChange={(e) => set({ leadMinutes: Number(e.target.value) })} className="w-28" />
+          </label>
+          <label className="grid gap-1 text-xs font-medium">
+            Reminder before the session (minutes)
+            <Input type="number" min={15} max={180} value={s.reminderMinutes} onChange={(e) => set({ reminderMinutes: Number(e.target.value) })} className="w-28" />
+            <span className="font-normal text-muted-foreground">One WhatsApp per session with the time and Zoom link (checked every 10 minutes).</span>
           </label>
           <label className="grid gap-1 text-xs font-medium">
             WhatsApp sending hours (IST)
@@ -208,6 +228,11 @@ export function OneOneSettingsPanel({ data }: { data: OneOneSettingsData }) {
                   <span className="font-normal text-muted-foreground">Sent when a session moves to another time (Reschedule button, working hours, or moved on Day.Schedule). Empty = the campaign above.</span>
                 </label>
                 <label className="grid gap-1 text-xs font-medium">
+                  Reminder before the session (optional)
+                  <Input value={c.reminderCampaign} onChange={(e) => setCamp(role, { reminderCampaign: e.target.value })} placeholder={`campaign with htlb_1on1_${role.toLowerCase()}_reminder`} className="font-mono text-xs" />
+                  <span className="font-normal text-muted-foreground">Template values: first name, time, Zoom link. Empty = no reminder.</span>
+                </label>
+                <label className="grid gap-1 text-xs font-medium">
                   Header image link
                   <Input value={c.mediaUrl} onChange={(e) => setCamp(role, { mediaUrl: e.target.value })} placeholder="https://… (the image itself)" className="font-mono text-xs" />
                   {c.mediaUrl && <span className="truncate font-normal text-muted-foreground">{decodeURIComponent(c.mediaUrl.split("/").pop() ?? "")}</span>}
@@ -250,6 +275,11 @@ export function OneOneSettingsPanel({ data }: { data: OneOneSettingsData }) {
                   {c.rescheduleCampaign && (
                     <Button size="sm" variant="ghost" disabled={!data.env.aisensy || testing !== null || !testMobile.trim()} onClick={() => test(role, "rescheduled")}>
                       {testing === `${role}-rescheduled` ? <Loader2 className="animate-spin" /> : <Send />} Test reschedule
+                    </Button>
+                  )}
+                  {c.reminderCampaign && (
+                    <Button size="sm" variant="ghost" disabled={!data.env.aisensy || testing !== null || !testMobile.trim()} onClick={() => test(role, "reminder")}>
+                      {testing === `${role}-reminder` ? <Loader2 className="animate-spin" /> : <Send />} Test reminder
                     </Button>
                   )}
                 </div>

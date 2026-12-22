@@ -24,6 +24,7 @@ import {
   UserRound,
   Users,
   UsersRound,
+  Video,
   X, ShieldQuestion } from "lucide-react";
 import { logout } from "@/lib/logout";
 import { CURRENT_RELEASE } from "@/lib/releases";
@@ -60,6 +61,14 @@ const NAV: { href: string; label: string; icon: typeof Users; fullOnly?: boolean
   { href: "/settings", label: "Settings", icon: Settings, fullOnly: true },
 ];
 
+/** Interviewer logins: only what's theirs (their 1:1s, their candidates, their Zoom; Mail if allowed). */
+const INTERVIEWER_NAV: { href: string; label: string; icon: typeof Users; mailOnly?: boolean }[] = [
+  { href: "/one-one", label: "My 1:1s", icon: CalendarCheck },
+  { href: "/all", label: "My candidates", icon: UsersRound },
+  { href: "/mail", label: "Mail", icon: Mail, mailOnly: true },
+  { href: "/zoom", label: "My Zoom", icon: Video },
+];
+
 type Props = { user: { full_name: string; email: string; is_admin: boolean }; viewer?: Viewer };
 
 const isActive = (pathname: string, href: string) => pathname === href || pathname.startsWith(`${href}/`);
@@ -67,7 +76,9 @@ const isActive = (pathname: string, href: string) => pathname === href || pathna
 export function AppNav({ user, viewer }: Props) {
   const pathname = usePathname();
   // Interviewer logins only see their own candidates: no uploads or settings. Mail: only people allowed to send.
-  const items = NAV.filter((n) => !(n.fullOnly && viewer?.interviewerOnly) && !(n.mailOnly && !viewer?.canSendEmail) && !(n.adminOnly && !user.is_admin));
+  const items = viewer?.interviewerOnly
+    ? INTERVIEWER_NAV.filter((n) => !(n.mailOnly && !viewer?.canSendEmail))
+    : NAV.filter((n) => !(n.mailOnly && !viewer?.canSendEmail) && !(n.adminOnly && !user.is_admin));
   const [menuOpen, setMenuOpen] = useState(false);
   const [loggingOut, setLoggingOut] = useState(false);
   const [whatsNew, setWhatsNew] = useState(false);

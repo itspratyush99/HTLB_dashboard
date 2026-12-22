@@ -51,7 +51,9 @@ export default async function OneOnePage({ searchParams }: { searchParams: Promi
       return q;
     };
     // reschedule_count / whatsapp_kind come with 0023_reschedule.sql.
-    let r = await run(`${base}, reschedule_count, whatsapp_kind`);
+    // reschedule_count / whatsapp_kind come with 0023, reminder_* with 0024.
+    let r = await run(`${base}, reschedule_count, whatsapp_kind, reminder_status, reminder_sent_at, reminder_error`);
+    if (r.error) r = await run(`${base}, reschedule_count, whatsapp_kind`);
     if (r.error) r = await run(base);
     sessions = ((r.data ?? []) as unknown) as OneOneSession[];
 
@@ -94,7 +96,11 @@ export default async function OneOnePage({ searchParams }: { searchParams: Promi
     ]);
     numbers = (n.data as OneOneNumbers | null) ?? null;
     runs = (r.data ?? []) as OneOneRun[];
-    autoBook = ((h.data ?? []) as AutoBookHost[]).filter((x) => x.is_active || x.auto_book);
+    // Whose Zoom is attached (ids only; read with the server's key, the table isn't readable by logins).
+    const zdb = serviceClient();
+    const z = zdb ? await zdb.from("zoom_connections").select("interviewer_id") : null;
+    const zoomIds = new Set((z?.data ?? []).map((x) => Number(x.interviewer_id)));
+    autoBook = ((h.data ?? []) as AutoBookHost[]).filter((x) => x.is_active || x.auto_book).map((x) => ({ ...x, zoom: zoomIds.has(x.id) }));
   } else if (!viewer.interviewerOnly && !setupMissing) {
     const r = await supabase.from("one_one_runs").select("id, started_at, finished_at, trigger, summary").order("started_at", { ascending: false }).limit(1);
     runs = (r.data ?? []) as OneOneRun[];

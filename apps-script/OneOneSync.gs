@@ -12,7 +12,7 @@
  *   SHEET_ID      = the assessment sheet's id (from its link)   [optional: defaults to the HTLB sheet]
  *   SHEET_NAME    = the tab to read                               [optional: defaults to the first tab]
  *
- * Then run installTrigger() once (Run ▶), and Deploy → New deployment → Web app →
+ * Then run installTrigger() once (Run ▶; again after pasting a new version), and Deploy → New deployment → Web app →
  * Execute as: Me · Who has access: Anyone. Put that web app URL in Vercel as ONEONE_SHEET_URL.
  */
 
@@ -59,13 +59,31 @@ function syncNow() {
   }
 }
 
-/** Run once: makes syncNow run every 2 hours (removes any older copy of the trigger). */
+/** Runs every 10 minutes (installTrigger): sends the 1-hour WhatsApp reminders that are due. */
+function remindNow() {
+  var secret = props_().getProperty('SHARED_SECRET');
+  var url = (props_().getProperty('TRACKER_URL') || '').replace(/\/+$/, '');
+  if (!secret || !url) throw new Error('Set SHARED_SECRET and TRACKER_URL in Project Settings → Script properties.');
+  var res = UrlFetchApp.fetch(url + '/api/oneone/reminders', {
+    method: 'post',
+    headers: { Authorization: 'Bearer ' + secret },
+    muteHttpExceptions: true,
+  });
+  console.log('Reminders: HTTP ' + res.getResponseCode() + ' ' + res.getContentText().slice(0, 300));
+}
+
+/**
+ * Run once: syncNow every 2 hours and remindNow every 10 minutes (removes older copies first).
+ * Run it again after pasting a new version of this script.
+ */
 function installTrigger() {
   ScriptApp.getProjectTriggers().forEach(function (t) {
-    if (t.getHandlerFunction() === 'syncNow') ScriptApp.deleteTrigger(t);
+    var f = t.getHandlerFunction();
+    if (f === 'syncNow' || f === 'remindNow') ScriptApp.deleteTrigger(t);
   });
   ScriptApp.newTrigger('syncNow').timeBased().everyHours(2).create();
-  console.log('Done: syncNow will run every 2 hours.');
+  ScriptApp.newTrigger('remindNow').timeBased().everyMinutes(10).create();
+  console.log('Done: syncNow every 2 hours, remindNow every 10 minutes.');
 }
 
 /** The tracker's "Sync now" button reads the sheet through here (shared secret required). */

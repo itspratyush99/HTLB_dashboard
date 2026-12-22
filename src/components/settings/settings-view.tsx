@@ -17,6 +17,7 @@ import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, D
 import { Input } from "@/components/ui/input";
 import { Segmented } from "@/components/ui/segmented";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
+import { ZoomSetup } from "@/components/zoom/zoom-setup";
 import { EmailContent } from "@/components/settings/email-content";
 import type { EmailSettings } from "@/lib/mail/assessment";
 import { DELHI_NCR_PLACES, type ShortlistRules } from "@/lib/naukri/shortlist";
@@ -73,6 +74,7 @@ export function SettingsView({ data, initialTab }: { data: SettingsData; initial
         <TabsTrigger value="tags">Shortlist tags</TabsTrigger>
         <TabsTrigger value="whatsapp">WhatsApp</TabsTrigger>
         {data.oneone && <TabsTrigger value="oneone">1:1</TabsTrigger>}
+        <TabsTrigger value="zoom">Zoom</TabsTrigger>
         <TabsTrigger value="interviewers">Interviewers</TabsTrigger>
         <TabsTrigger value="keywords">Role keywords</TabsTrigger>
         <TabsTrigger value="limits">Bottleneck limits</TabsTrigger>
@@ -84,6 +86,7 @@ export function SettingsView({ data, initialTab }: { data: SettingsData; initial
       <TabsContent value="tags"><ShortlistTags data={data} /></TabsContent>
       <TabsContent value="whatsapp"><WhatsAppSettings data={data.whatsapp} tagNames={data.tags.map((t) => t.name)} isAdmin={data.me.is_admin} /></TabsContent>
       {data.oneone && <TabsContent value="oneone"><OneOneSettingsPanel data={data.oneone} /></TabsContent>}
+      <TabsContent value="zoom"><ZoomSetup /></TabsContent>
       <TabsContent value="interviewers"><Interviewers data={data} /></TabsContent>
       <TabsContent value="keywords"><Keywords data={data} /></TabsContent>
       <TabsContent value="limits"><Limits data={data} /></TabsContent>
