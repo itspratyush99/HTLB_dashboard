@@ -51,7 +51,9 @@ export default async function OneOnePage({ searchParams }: { searchParams: Promi
       return q;
     };
     // reschedule_count / whatsapp_kind come with 0023_reschedule.sql.
-    let r = await run(`${base}, reschedule_count, whatsapp_kind`);
+    // reschedule_count / whatsapp_kind come with 0023, reminder_* with 0024.
+    let r = await run(`${base}, reschedule_count, whatsapp_kind, reminder_status, reminder_sent_at, reminder_error`);
+    if (r.error) r = await run(`${base}, reschedule_count, whatsapp_kind`);
     if (r.error) r = await run(base);
     sessions = ((r.data ?? []) as unknown) as OneOneSession[];
 

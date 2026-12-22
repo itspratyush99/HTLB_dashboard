@@ -21,6 +21,7 @@ import { campaignFor, KIND_LABEL, readOneOne, type OneOneSettings, type WhatsApp
 import { fitsHours, HOURS_KEY, readHours, type WorkingHours } from "./hours";
 import { reconcileUpcoming, type ImportSummary } from "./import";
 import { insertSessions } from "./session-db";
+import { sendReminders } from "./reminders";
 
 const ROLES: Role[] = ["HOS", "ZBM"];
 
@@ -68,6 +69,7 @@ export interface SyncSummary {
   /** People waiting because the role's Day.Schedule event has no free slot in the next 10 days. */
   noSlot?: Partial<Record<Role, number>>;
   whatsapp: { sent: number; failed: number; waiting: number; held?: string };
+  reminders?: { sent: number; failed: number; skipped: number; held?: string };
   /** Sessions on Day.Schedule (also booked by hand) brought into the tracker: from 2 days ago to 3 weeks ahead. */
   dsImport?: Omit<ImportSummary, "notInTracker"> & { notInTracker: number; notInTrackerNames: string[] };
 }
@@ -504,6 +506,10 @@ export async function runSync(db: SupabaseClient, values: unknown[][] | null, tr
     // WhatsApp.
     summary.whatsapp = await sendWaiting(ctx, deadline + 8_000);
     if (!summary.whatsapp.held && summary.whatsapp.waiting > 0 && Date.now() > deadline) summary.more = true;
+    // 1-hour reminders (also sent every 10 minutes by the Apps Script).
+    if (Date.now() < deadline) {
+      summary.reminders = await sendReminders(ctx, deadline + 8_000);
+    }
   } catch (e) {
     summary.ok = false;
     summary.error = e instanceof Error ? e.message : String(e);

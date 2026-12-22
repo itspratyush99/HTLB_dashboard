@@ -213,7 +213,7 @@ export async function saveHosts(input: { id: number; dayschedule_user_id: number
 }
 
 /** Sends the role's 1:1 template to one number, with sample values (tomorrow 11 AM, a sample link). */
-export async function sendOneOneTest(input: { role: Role; mobile: string; kind?: WhatsAppKind }): Promise<{ ok: true; to: string } | Fail> {
+export async function sendOneOneTest(input: { role: Role; mobile: string; kind?: WhatsAppKind | "reminder" }): Promise<{ ok: true; to: string } | Fail> {
   const me = await fullMember();
   if (!me) return { ok: false, error: "Only full team members can send tests." };
   if (!aiSensyKeySet()) return { ok: false, error: "AISENSY_API_KEY is missing in Vercel." };
@@ -223,12 +223,12 @@ export async function sendOneOneTest(input: { role: Role; mobile: string; kind?:
   const supabase = await createClient();
   const { data } = await supabase.from("app_settings").select("value").eq("key", "oneone").maybeSingle();
   const camp = readOneOne(data?.value).campaigns[input.role];
-  const kind: WhatsAppKind = input.kind === "rebooked" || input.kind === "rescheduled" ? input.kind : "aligned";
-  const campaignName = kind === "rebooked" ? camp.rebookCampaign : kind === "rescheduled" ? camp.rescheduleCampaign : camp.campaign;
+  const kind = input.kind === "rebooked" || input.kind === "rescheduled" || input.kind === "reminder" ? input.kind : "aligned";
+  const campaignName = kind === "rebooked" ? camp.rebookCampaign : kind === "rescheduled" ? camp.rescheduleCampaign : kind === "reminder" ? camp.reminderCampaign : camp.campaign;
   if (!campaignName) return { ok: false, error: "Save the AI Sensy campaign name first." };
   const start = new Date(Date.now() + 86_400_000);
   start.setUTCHours(5, 30, 0, 0); // 11:00 IST tomorrow
-  const params = sessionParams(camp.params, { name: me.full_name, start, link: "https://zoom.us/j/0000000000", interviewer: "Parul", role: input.role });
+  const params = sessionParams(kind === "reminder" ? camp.reminderParams : camp.params, { name: me.full_name, start, link: "https://zoom.us/j/0000000000", interviewer: "Parul", role: input.role });
   const r = await sendAiSensy({ campaignName, destination: `91${mobile}`, userName: me.full_name, templateParams: params, media: campaignMedia(camp), source: "HTLB Tracker test" });
   return r.ok ? { ok: true, to: `+91 ${mobile}` } : { ok: false, error: r.error };
 }

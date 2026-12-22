@@ -2,7 +2,7 @@
 
 import { useEffect, useMemo, useRef, useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
-import { AlertTriangle, CalendarClock, Check, CheckCircle2, ChevronDown, Clock, Loader2, MessageCircle, RefreshCw, RotateCcw, UserX, Video, XCircle } from "lucide-react";
+import { AlertTriangle, CalendarClock, Check, CheckCircle2, ChevronDown, Clock, Loader2, BellRing, MessageCircle, RefreshCw, RotateCcw, UserX, Video, XCircle } from "lucide-react";
 import { toast } from "sonner";
 import type { Interviewer, Stage } from "@/lib/candidates/types";
 import type { Viewer } from "@/lib/viewer";
@@ -36,6 +36,10 @@ export interface OneOneSession {
   /** With 0023_reschedule.sql. */
   reschedule_count?: number | null;
   whatsapp_kind?: "aligned" | "rescheduled" | "rebooked" | null;
+  /** With 0024_reminders.sql. */
+  reminder_status?: "sent" | "failed" | "skipped" | null;
+  reminder_sent_at?: string | null;
+  reminder_error?: string | null;
 }
 
 export interface AutoBookHost {
@@ -455,6 +459,20 @@ function Row({
           <span title={wa.label} className={cn("inline-flex", wa.cls)}>
             <MessageCircle className="size-3.5" />
           </span>
+          {s.reminder_status && (
+            <span
+              title={
+                s.reminder_status === "sent"
+                  ? `Reminder sent${s.reminder_sent_at ? ` at ${timeLabel(s.reminder_sent_at)}` : ""}`
+                  : s.reminder_status === "failed"
+                    ? `Reminder failed: ${s.reminder_error ?? ""}`
+                    : `No reminder: ${s.reminder_error ?? ""}`
+              }
+              className={cn("inline-flex", s.reminder_status === "sent" ? "text-emerald-700" : s.reminder_status === "failed" ? "text-red-700" : "text-muted-foreground")}
+            >
+              <BellRing className="size-3.5" />
+            </span>
+          )}
         </div>
         <div className="mt-0.5 flex flex-wrap items-center gap-x-3 text-xs text-muted-foreground">
           {s.phone && <a href={`tel:+91${s.phone}`} className="tabular-nums hover:underline">+91 {s.phone}</a>}

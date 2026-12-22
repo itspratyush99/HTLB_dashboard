@@ -89,7 +89,7 @@ export function OneOneSettingsPanel({ data }: { data: OneOneSettingsData }) {
     toast.success("Interviewers saved");
     start(() => router.refresh());
   }
-  async function test(role: Role, kind: "aligned" | "rebooked" | "rescheduled" = "aligned") {
+  async function test(role: Role, kind: "aligned" | "rebooked" | "rescheduled" | "reminder" = "aligned") {
     if (dirty) return toast.error("Save the settings first.");
     setTesting(kind === "aligned" ? role : `${role}-${kind}`);
     const r = await sendOneOneTest({ role, mobile: testMobile, kind });
@@ -154,6 +154,11 @@ export function OneOneSettingsPanel({ data }: { data: OneOneSettingsData }) {
             <Input type="number" min={0} value={s.leadMinutes} onChange={(e) => set({ leadMinutes: Number(e.target.value) })} className="w-28" />
           </label>
           <label className="grid gap-1 text-xs font-medium">
+            Reminder before the session (minutes)
+            <Input type="number" min={15} max={180} value={s.reminderMinutes} onChange={(e) => set({ reminderMinutes: Number(e.target.value) })} className="w-28" />
+            <span className="font-normal text-muted-foreground">One WhatsApp per session with the time and Zoom link (checked every 10 minutes).</span>
+          </label>
+          <label className="grid gap-1 text-xs font-medium">
             WhatsApp sending hours (IST)
             <span className="flex items-center gap-2">
               <Input type="number" min={0} max={23} value={s.sendFromHour} onChange={(e) => set({ sendFromHour: Number(e.target.value) })} className="w-20" />
@@ -208,6 +213,11 @@ export function OneOneSettingsPanel({ data }: { data: OneOneSettingsData }) {
                   <span className="font-normal text-muted-foreground">Sent when a session moves to another time (Reschedule button, working hours, or moved on Day.Schedule). Empty = the campaign above.</span>
                 </label>
                 <label className="grid gap-1 text-xs font-medium">
+                  Reminder before the session (optional)
+                  <Input value={c.reminderCampaign} onChange={(e) => setCamp(role, { reminderCampaign: e.target.value })} placeholder={`campaign with htlb_1on1_${role.toLowerCase()}_reminder`} className="font-mono text-xs" />
+                  <span className="font-normal text-muted-foreground">Template values: first name, time, Zoom link. Empty = no reminder.</span>
+                </label>
+                <label className="grid gap-1 text-xs font-medium">
                   Header image link
                   <Input value={c.mediaUrl} onChange={(e) => setCamp(role, { mediaUrl: e.target.value })} placeholder="https://… (the image itself)" className="font-mono text-xs" />
                   {c.mediaUrl && <span className="truncate font-normal text-muted-foreground">{decodeURIComponent(c.mediaUrl.split("/").pop() ?? "")}</span>}
@@ -250,6 +260,11 @@ export function OneOneSettingsPanel({ data }: { data: OneOneSettingsData }) {
                   {c.rescheduleCampaign && (
                     <Button size="sm" variant="ghost" disabled={!data.env.aisensy || testing !== null || !testMobile.trim()} onClick={() => test(role, "rescheduled")}>
                       {testing === `${role}-rescheduled` ? <Loader2 className="animate-spin" /> : <Send />} Test reschedule
+                    </Button>
+                  )}
+                  {c.reminderCampaign && (
+                    <Button size="sm" variant="ghost" disabled={!data.env.aisensy || testing !== null || !testMobile.trim()} onClick={() => test(role, "reminder")}>
+                      {testing === `${role}-reminder` ? <Loader2 className="animate-spin" /> : <Send />} Test reminder
                     </Button>
                   )}
                 </div>

@@ -75,6 +75,7 @@ The files are in `supabase/migrations/`. For **each file, in this order**:
 | 21 | `0021_test_snapshot.sql` | The **Test** tab follows the portal's sheet (refreshed every 2 hours) |
 | 22 | `0022_find_people.sql` | Better search, finding test-takers by email too, and the **Review** tab |
 | 23 | `0023_reschedule.sql` | **Reschedule** button and the three kinds of 1:1 WhatsApp (aligned · rescheduled · rebooked) |
+| 24 | `0024_reminders.sql` | The 1-hour WhatsApp reminder before each 1:1 |
 
 > Supabase may warn about **"destructive operations"** on files 2, 4, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20 and 21. That's expected: they replace a helper column or function with a newer version. **Run query** is safe, and no candidate data is removed.
 >
@@ -709,3 +710,11 @@ Run **`0023_reschedule.sql`** in Supabase (SQL editor) once. Then:
 - **Three WhatsApps**, set per role in **Settings → 1:1**: the first booking (aligned), *After "Reschedule"* (`htlb_1on1_hos_rescheduled` / `htlb_1on1_zbm_rescheduled` templates) and *After "Rebook"*. An empty box uses the first-booking campaign.
 - **Working hours are written to Day.Schedule** when you save them (each interviewer's default schedule, breaks cut out, date exceptions included). Change hours in the tracker, not on Day.Schedule, so both always agree; sessions that no longer fit are listed with one-click Move as before, and get the rescheduled WhatsApp.
 - **In step with Day.Schedule**: the 1:1 tab checks Day.Schedule when it opens and every 2 minutes while it's open (at most once a minute for the whole team), and every sync reads all pages from 2 days ago to 60 days ahead. New bookings are added, moved ones get their new time (and the rescheduled WhatsApp), and sessions cancelled or deleted on Day.Schedule are marked cancelled.
+
+## The 1-hour reminder (Ushiki)
+
+1. Run **`0024_reminders.sql`** in Supabase once.
+2. In AI Sensy, make an API campaign per role with the approved `htlb_1on1_hos_reminder` / `htlb_1on1_zbm_reminder` template, and put its name in **Settings → 1:1 → Reminder before the session**. Template values: first name, time, Zoom link. Empty = no reminder.
+3. Paste the new `apps-script/OneOneSync.gs` into the sheet's Apps Script and run **installTrigger** once: it adds `remindNow`, every 10 minutes, next to the 2-hourly sync.
+
+Each session gets one reminder for its time, about 60 minutes before (Settings → 1:1 → *Reminder before the session (minutes)*), only between the WhatsApp sending hours. A session moved to another time gets a new reminder for the new time. No reminder for cancelled or already marked sessions, sessions starting in under 5 minutes, or people whose booking/rescheduled message went out less than 30 minutes earlier. On the 1:1 tab a bell shows who got theirs.

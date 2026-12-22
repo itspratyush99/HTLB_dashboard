@@ -1,7 +1,7 @@
 /**
  * Every update of the HTLB Candidate Tracker is named after a flower, in alphabetical order
  * (the way Android used sweets: Lollipop, KitKat…). Add the next release at the top.
- * Next names: Ushiki, Violet, Wisteria…
+ * Next names: Violet, Wisteria, Xeranthemum…
  */
 export interface Release {
   name: string;
@@ -10,6 +10,14 @@ export interface Release {
 }
 
 export const RELEASES: Release[] = [
+  {
+    name: "Ushiki",
+    date: "2026-12-22",
+    highlights: [
+      "1-hour WhatsApp reminder before every 1:1, with the time and the Zoom link (one per session; a moved session gets one for its new time)",
+      "Analytics: 1:1 results per interviewer: aligned, taken, no-show, rejected, LOI sent, LOI % and sessions taken again",
+    ],
+  },
   {
     name: "Tulip",
     date: "2026-12-19",
