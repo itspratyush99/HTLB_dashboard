@@ -114,8 +114,8 @@ export interface ZoomMeeting {
 }
 
 const meetingSettings = {
-  join_before_host: false,
-  waiting_room: true, // the next person waits while the previous 1:1 finishes
+  join_before_host: false, // people who join early wait for the interviewer to start it
+  waiting_room: false,
   host_video: true,
   participant_video: true,
   mute_upon_entry: false,

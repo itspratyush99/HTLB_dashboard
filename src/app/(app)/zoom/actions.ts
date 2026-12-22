@@ -10,7 +10,12 @@
 import { revalidatePath } from "next/cache";
 import { getCurrentProfile } from "@/lib/supabase/server";
 import { serviceClient } from "@/lib/oneone/sync";
-import { createMeeting, deleteMeeting, encryptSecret, getUser, type ZoomCreds } from "@/lib/oneone/zoom";
+import { createMeeting, deleteMeeting, encryptSecret, getUser, toCreds, type ZoomConnectionRow, type ZoomCreds } from "@/lib/oneone/zoom";
+import { readOneOne } from "@/lib/oneone/settings";
+import { toIndianMobile } from "@/lib/naukri/clean";
+import { sessionParams } from "@/lib/oneone/plan";
+import { aiSensyKeySet, sendAiSensy } from "@/lib/whatsapp/aisensy";
+import { campaignMedia } from "@/lib/whatsapp/campaigns";
 
 type Fail = { ok: false; error: string };
 
@@ -128,5 +133,67 @@ export async function removeZoom(input: { interviewerId: number }): Promise<{ ok
   if (error) return { ok: false, error: error.message };
   revalidatePath("/zoom");
   revalidatePath("/settings");
+  return { ok: true };
+}
+
+/**
+ * A test meeting in this interviewer's Zoom, nothing else: no candidate, no session, no booking.
+ * Optional: the real "1:1 aligned" WhatsApp (HOS template) with this link to one test mobile.
+ * Delete it afterwards with deleteTestMeeting (or from the Zoom app).
+ */
+export async function testZoomMeeting(input: { interviewerId: number; minutesFromNow: number; mobile?: string }): Promise<
+  { ok: true; meetingId: string; joinUrl: string; start: string; whatsapp?: string } | Fail
+> {
+  const a = await allowed();
+  if ("error" in a) return { ok: false, error: a.error! };
+  const iv = a.list.find((i) => i.id === Number(input.interviewerId));
+  if (!iv || !(a.me.is_admin || a.mine.has(iv.id))) return { ok: false, error: "You can only test your own Zoom." };
+  const { data: row } = await a.db.from("zoom_connections").select("*").eq("interviewer_id", iv.id).maybeSingle();
+  if (!row) return { ok: false, error: "Attach Zoom first." };
+  const mins = Math.min(24 * 60, Math.max(2, Math.round(Number(input.minutesFromNow) || 15)));
+  const start = new Date(Math.ceil((Date.now() + mins * 60_000) / 60_000) * 60_000);
+  let meeting;
+  try {
+    meeting = await createMeeting(toCreds(row as ZoomConnectionRow), { topic: `HTLB TEST 1:1 · ${iv.name}`, start, minutes: 10 });
+  } catch (e) {
+    return { ok: false, error: e instanceof Error ? e.message : String(e) };
+  }
+  await a.db.from("zoom_connections").update({ last_ok_at: new Date().toISOString(), last_error: null }).eq("interviewer_id", iv.id);
+
+  let whatsapp: string | undefined;
+  const mobile = toIndianMobile(input.mobile ?? "");
+  if (input.mobile?.trim()) {
+    if (!mobile) whatsapp = "Not sent: type a valid 10-digit mobile.";
+    else if (!aiSensyKeySet()) whatsapp = "Not sent: AISENSY_API_KEY is missing in Vercel.";
+    else {
+      const { data: st } = await a.db.from("app_settings").select("value").eq("key", "oneone").maybeSingle();
+      const camp = readOneOne(st?.value).campaigns.HOS;
+      if (!camp.campaign) whatsapp = "Not sent: no HOS campaign in Settings → 1:1.";
+      else {
+        const params = sessionParams(camp.params, { name: a.me.full_name, start, link: meeting.join_url, interviewer: iv.name, role: "HOS" });
+        const r = await sendAiSensy({ campaignName: camp.campaign, destination: `91${mobile}`, userName: a.me.full_name, templateParams: params, media: campaignMedia(camp), source: "HTLB Tracker Zoom test" });
+        whatsapp = r.ok ? `Sent to +91 ${mobile}.` : `Not sent: ${r.error}`;
+      }
+    }
+  }
+  return { ok: true, meetingId: String(meeting.id), joinUrl: meeting.join_url, start: start.toISOString(), whatsapp };
+}
+
+export async function deleteTestMeeting(input: { interviewerId: number; meetingId: string }): Promise<{ ok: true } | Fail> {
+  const a = await allowed();
+  if ("error" in a) return { ok: false, error: a.error! };
+  const iv = a.list.find((i) => i.id === Number(input.interviewerId));
+  if (!iv || !(a.me.is_admin || a.mine.has(iv.id))) return { ok: false, error: "You can only delete your own test meeting." };
+  if (!/^\d{6,15}$/.test(String(input.meetingId))) return { ok: false, error: "Invalid meeting." };
+  // Only a meeting no 1:1 uses.
+  const { data: used } = await a.db.from("one_one_sessions").select("id").eq("zoom_meeting_id", String(input.meetingId)).limit(1);
+  if (used?.length) return { ok: false, error: "That meeting belongs to a real 1:1." };
+  const { data: row } = await a.db.from("zoom_connections").select("*").eq("interviewer_id", iv.id).maybeSingle();
+  if (!row) return { ok: false, error: "Attach Zoom first." };
+  try {
+    await deleteMeeting(toCreds(row as ZoomConnectionRow), String(input.meetingId));
+  } catch (e) {
+    return { ok: false, error: e instanceof Error ? e.message : String(e) };
+  }
   return { ok: true };
 }

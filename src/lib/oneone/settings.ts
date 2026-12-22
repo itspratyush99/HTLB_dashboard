@@ -65,7 +65,8 @@ export const DEFAULT_MEDIA = {
 };
 
 export const DEFAULT_ONEONE: OneOneSettings = {
-  provider: "zoom",
+  // Day.Schedule until an admin switches to Zoom in Settings → 1:1 (after testing a Zoom meeting).
+  provider: "dayschedule",
   bookingOn: false,
   whatsappOn: false,
   minPercent: 50,
@@ -123,7 +124,7 @@ export function readOneOne(value: unknown): OneOneSettings {
   const from = num(o.sendFromHour, DEFAULT_ONEONE.sendFromHour, 0, 23);
   const to = num(o.sendToHour, DEFAULT_ONEONE.sendToHour, 1, 24);
   return {
-    provider: o.provider === "dayschedule" ? "dayschedule" : "zoom",
+    provider: o.provider === "zoom" ? "zoom" : "dayschedule",
     bookingOn: o.bookingOn === true,
     whatsappOn: o.whatsappOn === true,
     minPercent: num(o.minPercent, DEFAULT_ONEONE.minPercent, 0, 100),

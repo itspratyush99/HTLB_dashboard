@@ -1,9 +1,9 @@
 "use client";
 
 import { useCallback, useEffect, useState } from "react";
-import { CheckCircle2, ChevronDown, ExternalLink, Loader2, Plug, Trash2, Video } from "lucide-react";
+import { CheckCircle2, ChevronDown, ExternalLink, FlaskConical, Loader2, Plug, Trash2, Video } from "lucide-react";
 import { toast } from "sonner";
-import { attachZoom, removeZoom, zoomStatus, type ZoomStatus } from "@/app/(app)/zoom/actions";
+import { attachZoom, deleteTestMeeting, removeZoom, testZoomMeeting, zoomStatus, type ZoomStatus } from "@/app/(app)/zoom/actions";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -77,6 +77,67 @@ function Guide({ open, onToggle }: { open: boolean; onToggle: () => void }) {
   );
 }
 
+/** Makes a real meeting in this Zoom (no candidate, no booking) so you can join it and check everything. */
+function TestMeeting({ item }: { item: ZoomStatus }) {
+  const [mins, setMins] = useState(15);
+  const [mobile, setMobile] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [made, setMade] = useState<{ meetingId: string; joinUrl: string; start: string } | null>(null);
+
+  async function make() {
+    setBusy(true);
+    const r = await testZoomMeeting({ interviewerId: item.id, minutesFromNow: mins, mobile });
+    setBusy(false);
+    if (!r.ok) return toast.error("Test meeting not made", { description: r.error });
+    setMade(r);
+    toast.success("Test meeting made", { description: `It's in ${item.name}'s Zoom now.${r.whatsapp ? ` WhatsApp: ${r.whatsapp}` : ""}` });
+  }
+  async function remove() {
+    if (!made) return;
+    setBusy(true);
+    const r = await deleteTestMeeting({ interviewerId: item.id, meetingId: made.meetingId });
+    setBusy(false);
+    if (!r.ok) return toast.error("Not deleted", { description: r.error });
+    setMade(null);
+    toast.success("Test meeting deleted");
+  }
+
+  return (
+    <div className="mt-4 grid gap-3 rounded-2xl bg-black/[0.03] p-3 text-sm">
+      <p className="text-xs text-muted-foreground">
+        <b>Test it first.</b> Makes one real meeting in this Zoom (no candidate, no booking). Then: check it shows in your Zoom app, open the join link on your phone as if you were a
+        candidate, start it from Zoom, and delete it here. Add your own mobile to also get the 1:1 WhatsApp with this link.
+      </p>
+      <div className="flex flex-wrap items-end gap-2">
+        <label className="grid gap-1 text-xs font-medium">
+          Starts in (minutes)
+          <Input type="number" min={2} max={1440} value={mins} onChange={(e) => setMins(Number(e.target.value))} className="h-8 w-24" />
+        </label>
+        <label className="grid gap-1 text-xs font-medium">
+          Your mobile (optional)
+          <Input value={mobile} onChange={(e) => setMobile(e.target.value)} placeholder="98xxxxxxxx" className="h-8 w-40" />
+        </label>
+        <Button size="sm" variant="outline" onClick={make} disabled={busy || !!made}>
+          {busy && !made ? <Loader2 className="animate-spin" /> : <FlaskConical />} Make test meeting
+        </Button>
+      </div>
+      {made && (
+        <div className="flex flex-wrap items-center gap-2 rounded-xl bg-white/80 p-2.5">
+          <span className="text-xs">
+            {when(made.start)} ·{" "}
+            <a href={made.joinUrl} target="_blank" rel="noreferrer" className="font-medium text-primary underline">
+              Join link (as a candidate)
+            </a>
+          </span>
+          <Button size="sm" variant="ghost" onClick={remove} disabled={busy} className="ml-auto">
+            {busy ? <Loader2 className="animate-spin" /> : <Trash2 />} Delete test meeting
+          </Button>
+        </div>
+      )}
+    </div>
+  );
+}
+
 function Card({ item, onChanged }: { item: ZoomStatus; onChanged: () => void }) {
   const [open, setOpen] = useState(!item.connected);
   const [f, setF] = useState({ accountId: "", clientId: "", clientSecret: "", hostEmail: item.hostEmail ?? "" });
@@ -138,6 +199,7 @@ function Card({ item, onChanged }: { item: ZoomStatus; onChanged: () => void }) 
           {item.lastError ? ` · last error: ${item.lastError}` : ""}
         </p>
       )}
+      {item.connected && item.canEdit && !open && <TestMeeting item={item} />}
       {open && item.canEdit && (
         <form
           className="mt-4 grid gap-3 sm:grid-cols-2"
@@ -210,8 +272,8 @@ export function ZoomSetup() {
         </ul>
       )}
       <p className="text-xs text-muted-foreground">
-        New 1:1s are only booked with interviewers whose Zoom is connected and who are switched on for automatic 1:1s (1:1 Aligned tab). Free Zoom is fine: 1:1s are
-        10 minutes and the waiting room is on, so the next person waits until you let them in.
+        Once your test meeting works, an admin switches Settings → 1:1 → &quot;New 1:1s are made with&quot; to Zoom. New 1:1s then go only to interviewers whose Zoom is
+        connected and who are switched on (1:1 Aligned tab). Free Zoom is fine for 10-minute 1:1s; people who join early wait until you start the meeting.
       </p>
     </div>
   );

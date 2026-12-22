@@ -137,13 +137,13 @@ export function OneOneSettingsPanel({ data }: { data: OneOneSettingsData }) {
             <select
               className="h-9 w-full max-w-md rounded-lg border border-black/10 bg-white/80 px-2 text-sm font-normal"
               value={s.provider}
-              onChange={(e) => set({ provider: e.target.value === "dayschedule" ? "dayschedule" : "zoom" })}
+              onChange={(e) => set({ provider: e.target.value === "zoom" ? "zoom" : "dayschedule" })}
             >
+              <option value="dayschedule">Day.Schedule (as before)</option>
               <option value="zoom">Zoom, in-house (each interviewer&apos;s own Zoom; Settings → Zoom)</option>
-              <option value="dayschedule">Day.Schedule (old way)</option>
             </select>
             <span className="font-normal text-muted-foreground">
-              In-house: the tracker finds the next free time in the working hours and makes the meeting in that interviewer&apos;s Zoom; the WhatsApp carries the link.
+              Switch to Zoom once your Zoom is attached and a test meeting worked (Settings → Zoom → Test meeting). In-house: the tracker finds the next free time in the working hours and makes the meeting in that interviewer&apos;s Zoom; the WhatsApp carries the link.
               Sessions already booked on Day.Schedule keep their links and finish as before.
             </span>
           </label>
