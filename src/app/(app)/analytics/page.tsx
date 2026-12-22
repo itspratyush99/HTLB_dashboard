@@ -17,7 +17,10 @@ export default async function AnalyticsPage() {
     <>
       <PageHeader title="Analytics" description="Progress, funnel, time in each stage, and where candidates are getting stuck. All dates in IST." />
       <Suspense>
-        <AnalyticsView interviewers={viewer.interviewerOnly ? [] : ((data ?? []) as Interviewer[])} />
+        <AnalyticsView
+          interviewers={viewer.interviewerOnly ? [] : ((data ?? []) as Interviewer[])}
+          showOneOne={!!profile && (profile.is_admin || profile.access === "full")}
+        />
       </Suspense>
     </>
   );
