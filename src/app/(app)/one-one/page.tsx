@@ -6,6 +6,7 @@ import { readOneOne } from "@/lib/oneone/settings";
 import { HOURS_KEY, readHours } from "@/lib/oneone/hours";
 import { dayScheduleKeySet } from "@/lib/oneone/dayschedule";
 import { sheetUrlSet } from "@/lib/oneone/sheet";
+import { serviceClient } from "@/lib/oneone/sync";
 
 export const metadata = { title: "1:1 Aligned" };
 export const dynamic = "force-dynamic";
@@ -43,16 +44,29 @@ export default async function OneOnePage({ searchParams }: { searchParams: Promi
   const since = new Date(Date.now() - 14 * 86_400_000).toISOString();
   let sessions: OneOneSession[] = [];
   if (!setupMissing) {
-    let q = supabase
-      .from("one_one_sessions")
-      .select("id, candidate_id, role, candidate_name, phone, interviewer_id, start_at, end_at, join_url, outcome, outcome_at, whatsapp_status, whatsapp_error, source, test_percentage")
-      .eq("canceled", false)
-      .gte("start_at", since)
-      .order("start_at")
-      .limit(1500);
-    if (typeof filter === "number") q = q.eq("interviewer_id", filter);
-    const { data } = await q;
-    sessions = (data ?? []) as OneOneSession[];
+    const base = "id, candidate_id, role, candidate_name, phone, interviewer_id, start_at, end_at, join_url, outcome, outcome_at, whatsapp_status, whatsapp_error, source, test_percentage, rebook_of";
+    const run = (cols: string) => {
+      let q = supabase.from("one_one_sessions").select(cols).eq("canceled", false).gte("start_at", since).order("start_at").limit(1500);
+      if (typeof filter === "number") q = q.eq("interviewer_id", filter);
+      return q;
+    };
+    // reschedule_count / whatsapp_kind come with 0023_reschedule.sql.
+    let r = await run(`${base}, reschedule_count, whatsapp_kind`);
+    if (r.error) r = await run(base);
+    sessions = ((r.data ?? []) as unknown) as OneOneSession[];
+
+    // A no-show that was rebooked is replaced by its new session: hide the old one from the day list.
+    // (Read with the service key: the new session may be another interviewer's.)
+    const db = serviceClient();
+    const ids = sessions.filter((x) => x.outcome === "no_show").map((x) => x.id);
+    if (db && ids.length) {
+      const replaced = new Set<string>();
+      for (let i = 0; i < ids.length; i += 200) {
+        const { data } = await db.from("one_one_sessions").select("rebook_of").in("rebook_of", ids.slice(i, i + 200)).eq("canceled", false);
+        for (const x of data ?? []) replaced.add(x.rebook_of as string);
+      }
+      sessions = sessions.filter((x) => !replaced.has(x.id));
+    }
   }
 
   // Earlier sessions without a button pressed: only nag for people still at 1:1 Aligned or before
@@ -91,7 +105,7 @@ export default async function OneOnePage({ searchParams }: { searchParams: Promi
     <>
       <PageHeader
         title="1:1 Aligned"
-        description="Booked 1:1 sessions by day (IST). Mark each one Selected, Rejected or No-show: the candidate moves to that stage with the interviewer's name."
+        description="Booked 1:1 sessions by day (IST), kept in step with Day.Schedule. Mark each one Selected, Rejected or No-show, or Reschedule it to another time."
       />
       <OneOneView
         sessions={sessions}

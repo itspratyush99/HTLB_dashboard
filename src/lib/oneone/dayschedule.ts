@@ -28,7 +28,7 @@ function hide(text: string) {
   return (key ? text.split(key).join("[key]") : text).replace(/\s+/g, " ").trim().slice(0, 240);
 }
 
-async function call<T>(method: "GET" | "POST" | "PATCH", path: string, query: Record<string, string | number | undefined> = {}, body?: unknown): Promise<T> {
+async function call<T>(method: "GET" | "POST" | "PATCH" | "PUT", path: string, query: Record<string, string | number | undefined> = {}, body?: unknown): Promise<T> {
   const key = process.env.DAYSCHEDULE_API_KEY?.trim();
   if (!key) throw new Error("DAYSCHEDULE_API_KEY is not set in Vercel.");
   const url = new URL(`${BASE}${path}`);
@@ -139,3 +139,41 @@ export const isOneOneBooking = (b: DsBooking, resources: number[]) => {
 };
 
 export const hostOf = (b: DsBooking) => Number(b.user_id ?? b.host?.user_id) || null;
+
+/** Cancels a booking. Day.Schedule emails the person unless notify is false. */
+export function cancelBooking(id: number, reason: string, notify = true) {
+  return call<DsBooking>("PATCH", `/bookings/${id}/cancel`, {}, { cancel_reason: reason.slice(0, 500), notify_all: notify });
+}
+
+export interface DsSchedule {
+  schedule_id: number;
+  user_id: number;
+  name: string;
+  time_zone: string;
+  is_default?: boolean | number | null;
+  availability: { is_available: boolean; day: string; times: { start: string; end: string }[] }[];
+}
+
+/** The host's schedules (the default one decides when they can be booked). */
+export async function listSchedules(userId: number): Promise<DsSchedule[]> {
+  const r = await call<unknown>("GET", "/schedules", { user_id: userId, limit: 50 });
+  const o = r as { result?: unknown; data?: unknown };
+  const list = (Array.isArray(r) ? r : Array.isArray(o?.result) ? o.result : Array.isArray(o?.data) ? o.data : []) as DsSchedule[];
+  return list.filter((s) => Number(s.user_id) === userId);
+}
+
+/**
+ * Overwrites a schedule's hours, then marks it default again (Day.Schedule clears "default" on a
+ * full update, and a host with no default schedule can't be booked at all).
+ */
+export async function putSchedule(s: DsSchedule) {
+  await call<unknown>("PUT", `/schedules/${s.schedule_id}`, {}, {
+    schedule_id: s.schedule_id,
+    user_id: s.user_id,
+    name: s.name,
+    time_zone: s.time_zone || "Asia/Kolkata",
+    availability: s.availability,
+    is_default: true,
+  });
+  await call<unknown>("PATCH", `/schedules/${s.schedule_id}`, {}, { is_default: true });
+}

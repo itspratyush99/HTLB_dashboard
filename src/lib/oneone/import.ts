@@ -19,6 +19,8 @@ import {
   listBookings,
   type DsBooking,
 } from "./dayschedule";
+import { istDate } from "./plan";
+import { insertSessions, updateSession } from "./session-db";
 import type { SyncContext } from "./sync";
 
 export interface ImportSummary {
@@ -249,25 +251,24 @@ export async function importBookings(
       if (!setNoShow && !resend && same(k, common)) {
         out.unchanged++;
       } else {
-        const { error } = await db
-          .from("one_one_sessions")
-          .update({
-            ...common,
-            ...(noShow && !k.outcome
-              ? { outcome: "no_show", outcome_at: new Date().toISOString() }
-              : {}),
-            // Moved to another time on Day.Schedule after the WhatsApp went out: send it again with
-            // the new date and time (only for upcoming sessions the tracker messaged).
-            ...(resend
-              ? {
-                  whatsapp_status: "waiting",
-                  whatsapp_sent_at: null,
-                  whatsapp_error: null,
-                }
-              : {}),
-          })
-          .eq("id", k.id);
-        if (error) out.errors.push(`#${b.booking_id}: ${error.message}`);
+        const error = await updateSession(db, k.id, {
+          ...common,
+          ...(noShow && !k.outcome
+            ? { outcome: "no_show", outcome_at: new Date().toISOString() }
+            : {}),
+          // Moved to another time on Day.Schedule after the WhatsApp went out: send the
+          // "rescheduled" message with the new date and time (only for upcoming sessions the tracker messaged).
+          ...(resend
+            ? {
+                whatsapp_status: "waiting",
+                whatsapp_kind: "rescheduled",
+                whatsapp_sent_at: null,
+                whatsapp_error: null,
+                rescheduled_at: new Date().toISOString(),
+              }
+            : {}),
+        });
+        if (error) out.errors.push(`#${b.booking_id}: ${error}`);
         else out.updated++;
       }
     } else {
@@ -289,6 +290,7 @@ export async function importBookings(
         dayschedule_booking_id: Number(b.booking_id),
         source: "linked",
         whatsapp_status: "skipped",
+        whatsapp_kind: "aligned",
         ...(noShow
           ? { outcome: "no_show", outcome_at: new Date().toISOString() }
           : {}),
@@ -301,10 +303,8 @@ export async function importBookings(
     }
   }
   for (let i = 0; i < inserts.length; i += 100) {
-    const { error } = await db
-      .from("one_one_sessions")
-      .insert(inserts.slice(i, i + 100));
-    if (error) out.errors.push(`Saving sessions: ${error.message}`);
+    const error = await insertSessions(db, inserts.slice(i, i + 100));
+    if (error) out.errors.push(`Saving sessions: ${error}`);
     else out.added += Math.min(100, inserts.length - i);
   }
 
@@ -381,4 +381,61 @@ export async function importWindow(
       return { out, done: true, offset: offset + page.length };
     offset += limit;
   }
+}
+
+export interface ReconcileSummary extends ImportSummary {
+  /** Sessions the tracker had that Day.Schedule no longer has (deleted or cancelled there). */
+  canceled: number;
+}
+
+/**
+ * Makes the tracker match Day.Schedule for every session from 2 days ago onwards: new bookings are
+ * added, moved ones get their new time, cancelled ones are marked cancelled, and tracker sessions that
+ * Day.Schedule doesn't list any more are looked up one by one (moved far ahead, cancelled or deleted).
+ * Reads every page (Day.Schedule gives 100 per page), so nothing is missed however many there are.
+ */
+export async function reconcileUpcoming(
+  ctx: SyncContext,
+  a: { daysBack?: number; daysAhead?: number; deadline?: number } = {},
+): Promise<ReconcileSummary> {
+  const now = Date.now();
+  const from = new Date(now - (a.daysBack ?? 2) * 86_400_000);
+  const to = new Date(now + (a.daysAhead ?? 60) * 86_400_000);
+  const out: ReconcileSummary = { ...emptyImport(), canceled: 0 };
+  const deadline = a.deadline ?? now + 25_000;
+
+  const all: DsBooking[] = [];
+  for (let offset = 0; offset < 5000; offset += 100) {
+    const page = await listBookings({ start: istDate(from), end: istDate(to), offset, limit: 100 });
+    all.push(...page);
+    if (page.length < 100 || Date.now() > deadline) break;
+  }
+  await importBookings(ctx, all, out);
+
+  // Tracker sessions in the same window that Day.Schedule didn't list.
+  const listed = new Set(all.map((b) => Number(b.booking_id)));
+  const { data: ours } = await ctx.db
+    .from("one_one_sessions")
+    .select("id, dayschedule_booking_id")
+    .eq("canceled", false)
+    .not("dayschedule_booking_id", "is", null)
+    .gte("start_at", `${istDate(from)}T00:00:00+05:30`)
+    .lte("start_at", to.toISOString());
+  const missing = (ours ?? []).filter((s) => !listed.has(Number(s.dayschedule_booking_id)));
+  const found: DsBooking[] = [];
+  for (const s of missing.slice(0, 40)) {
+    if (Date.now() > deadline) break;
+    try {
+      found.push(await getBooking(Number(s.dayschedule_booking_id)));
+    } catch (e) {
+      const msg = e instanceof Error ? e.message : String(e);
+      if (/\b404\b|not found/i.test(msg)) {
+        const err = await updateSession(ctx.db, s.id as string, { canceled: true, updated_at: new Date().toISOString() });
+        if (err) out.errors.push(err);
+        else out.canceled++;
+      } else out.errors.push(`#${s.dayschedule_booking_id}: ${msg}`);
+    }
+  }
+  if (found.length) await importBookings(ctx, found, out);
+  return out;
 }

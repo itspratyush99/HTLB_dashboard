@@ -74,6 +74,7 @@ The files are in `supabase/migrations/`. For **each file, in this order**:
 | 20 | `0020_one_one.sql` | Automatic 1:1s: sessions, the **1:1 Aligned** tab, stages Selected / Rejected / No-show, numbers per interviewer |
 | 21 | `0021_test_snapshot.sql` | The **Test** tab follows the portal's sheet (refreshed every 2 hours) |
 | 22 | `0022_find_people.sql` | Better search, finding test-takers by email too, and the **Review** tab |
+| 23 | `0023_reschedule.sql` | **Reschedule** button and the three kinds of 1:1 WhatsApp (aligned · rescheduled · rebooked) |
 
 > Supabase may warn about **"destructive operations"** on files 2, 4, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20 and 21. That's expected: they replace a helper column or function with a newer version. **Run query** is safe, and no candidate data is removed.
 >
@@ -697,3 +698,14 @@ Run **`0022_find_people.sql`** in Supabase (SQL editor) once. Then:
   - Nobody like them: added as before.
 - **Review tab** (admins only): for each case choose *Move to HOS/ZBM* or *Same person*, *Different person: add as new*, or *Ignore*. The sync follows the choice; the test result applies straight away and the 1:1 is booked on the next sync. The **Duplicates** list shows records with the same mobile or email (within a role, or where one came from a test file or was added by hand): delete the extra one or mark them as different people.
 - **Test tab → "Submitted, no 1:1"**: everyone who submitted without a 1:1, with the reason (submitted before the automatic 1:1s started, score under the mark, no email, waiting on Review, not in the tracker, no slot, booking refused…).
+
+## Reschedule, rebook and staying in step with Day.Schedule (Tulip)
+
+Run **`0023_reschedule.sql`** in Supabase (SQL editor) once. Then:
+
+- **Every session has four buttons**: Selected, Rejected, No-show and **Reschedule**. Marking a session that hasn't happened yet asks you to confirm first.
+- **Reschedule** shows the interviewer's free times (free on Day.Schedule *and* inside the working hours; the first one is the next free time). Pick one and the same Day.Schedule booking moves (same Zoom link): the old time is freed at once, the session shows only at its new time, Day.Schedule emails the person and the **rescheduled** WhatsApp goes out straight away (9 am – 9 pm; otherwise the next morning).
+- **Rebook** (after a No-show): a session still ahead simply moves to the next free time; a session that's over gets a new booking and the old one disappears from the day list (it still counts as a no-show in Numbers). The **rebooked** WhatsApp goes out straight away.
+- **Three WhatsApps**, set per role in **Settings → 1:1**: the first booking (aligned), *After "Reschedule"* (`htlb_1on1_hos_rescheduled` / `htlb_1on1_zbm_rescheduled` templates) and *After "Rebook"*. An empty box uses the first-booking campaign.
+- **Working hours are written to Day.Schedule** when you save them (each interviewer's default schedule, breaks cut out, date exceptions included). Change hours in the tracker, not on Day.Schedule, so both always agree; sessions that no longer fit are listed with one-click Move as before, and get the rescheduled WhatsApp.
+- **In step with Day.Schedule**: the 1:1 tab checks Day.Schedule when it opens and every 2 minutes while it's open (at most once a minute for the whole team), and every sync reads all pages from 2 days ago to 60 days ahead. New bookings are added, moved ones get their new time (and the rescheduled WhatsApp), and sessions cancelled or deleted on Day.Schedule are marked cancelled.
