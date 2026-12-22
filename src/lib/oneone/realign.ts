@@ -9,7 +9,8 @@
  */
 import "server-only";
 import type { SupabaseClient } from "@supabase/supabase-js";
-import { listBookings, rescheduleBooking, type DsBooking } from "./dayschedule";
+import { dayScheduleKeySet, listBookings, rescheduleBooking, type DsBooking } from "./dayschedule";
+import { moveMeeting, toCreds } from "./zoom";
 import { importBookings } from "./import";
 import { fitsHours, hasHours, hoursOn, istParts, toMin, type HostHours, type WorkingHours } from "./hours";
 import { istDate } from "./plan";
@@ -69,6 +70,7 @@ interface SessionRow {
   dayschedule_booking_id: number | null;
   start_at: string;
   end_at: string | null;
+  zoom_meeting_id?: string | null;
 }
 
 const minutesOf = (s: { start_at: string; end_at: string | null }) =>
@@ -77,16 +79,12 @@ const minutesOf = (s: { start_at: string; end_at: string | null }) =>
 type Busy = Map<number, { start: number; end: number }[]>;
 
 async function upcomingRows(db: SupabaseClient, now: Date): Promise<SessionRow[]> {
-  const { data, error } = await db
-    .from("one_one_sessions")
-    .select("id, candidate_name, role, interviewer_id, dayschedule_user_id, dayschedule_booking_id, start_at, end_at")
-    .eq("canceled", false)
-    .is("outcome", null)
-    .gte("start_at", now.toISOString())
-    .order("start_at")
-    .limit(1000);
-  if (error) throw new Error(error.message);
-  return (data ?? []) as SessionRow[];
+  const cols = "id, candidate_name, role, interviewer_id, dayschedule_user_id, dayschedule_booking_id, start_at, end_at";
+  const q = (c: string) => db.from("one_one_sessions").select(c).eq("canceled", false).is("outcome", null).gte("start_at", now.toISOString()).order("start_at").limit(1000);
+  let r = await q(`${cols}, zoom_meeting_id`);
+  if (r.error) r = await q(cols); // before 0025_zoom.sql
+  if (r.error) throw new Error(r.error.message);
+  return (r.data ?? []) as unknown as SessionRow[];
 }
 
 /**
@@ -102,7 +100,8 @@ export async function planRealign(db: SupabaseClient, now = new Date()): Promise
 
   const ds: DsBooking[] = [];
   const end = istDate(new Date(now.getTime() + (LOOKAHEAD_DAYS + 1) * DAY));
-  for (let offset = 0; offset < 2000; offset += 100) {
+  // Day.Schedule only while it's still connected (its older bookings finishing); Zoom sessions live in the tracker.
+  for (let offset = 0; dayScheduleKeySet() && offset < 2000; offset += 100) {
     const page = await listBookings({ start: istDate(now), end, offset, limit: 100 });
     ds.push(...page);
     if (page.length < 100) break;
@@ -130,28 +129,28 @@ export async function planRealign(db: SupabaseClient, now = new Date()): Promise
   const movingBookings = new Set(outside.map((s) => Number(s.dayschedule_booking_id)).filter(Boolean));
   const moving = new Set(outside.map((s) => s.id));
 
-  // Busy times per Day.Schedule host: everything on Day.Schedule, plus tracker sessions not there.
+  // Busy times per interviewer: everything on Day.Schedule, plus tracker sessions not there (Zoom ones).
   const busy: Busy = new Map();
-  const add = (user: number | null | undefined, startIso: string, endIso: string | null | undefined, minutes = 10) => {
-    if (!user) return;
+  const ivOfDsUser = (u: number) => ctx.interviewers.find((i) => Number(i.dayschedule_user_id) === u)?.id ?? null;
+  const add = (iv: number | null | undefined, startIso: string, endIso: string | null | undefined, minutes = 10) => {
+    if (!iv) return;
     const start = Date.parse(startIso);
     const stop = endIso ? Date.parse(endIso) : start + minutes * 60_000;
-    busy.set(user, [...(busy.get(user) ?? []), { start, end: stop }]);
+    busy.set(iv, [...(busy.get(iv) ?? []), { start, end: stop }]);
   };
   for (const b of ds) {
     if (/cancel/i.test(b.status ?? "") || movingBookings.has(Number(b.booking_id))) continue;
-    add(Number(b.user_id ?? b.host?.user_id), b.start_at, b.end_at);
+    add(ivOfDsUser(Number(b.user_id ?? b.host?.user_id)), b.start_at, b.end_at);
   }
-  for (const s of rows) if (!moving.has(s.id) && !dsById.has(Number(s.dayschedule_booking_id))) add(Number(s.dayschedule_user_id), s.start_at, s.end_at);
+  for (const s of rows) if (!moving.has(s.id) && !dsById.has(Number(s.dayschedule_booking_id))) add(s.interviewer_id, s.start_at, s.end_at);
 
   const items: RealignItem[] = [];
   for (const s of outside) {
     const iv = ctx.interviewers.find((i) => i.id === s.interviewer_id);
-    const user = Number(s.dayschedule_user_id ?? iv?.dayschedule_user_id) || 0;
     const minutes = minutesOf(s);
-    const list = busy.get(user) ?? [];
+    const list = busy.get(s.interviewer_id ?? 0) ?? [];
     const to = nextFreeStart(ctx.hours.hosts[String(s.interviewer_id)], list, notBefore, minutes);
-    if (to) busy.set(user, [...list, { start: to.getTime(), end: to.getTime() + minutes * 60_000 }]);
+    if (to && s.interviewer_id) busy.set(s.interviewer_id, [...list, { start: to.getTime(), end: to.getTime() + minutes * 60_000 }]);
     items.push({ sessionId: s.id, name: s.candidate_name, role: s.role, interviewerId: s.interviewer_id!, interviewer: iv?.name ?? "—", from: s.start_at, to: to?.toISOString() ?? null, minutes });
   }
   return { items, hours: ctx.hours, busy, notBefore };
@@ -170,8 +169,12 @@ export async function runRealign(db: SupabaseClient, only: string[] | null, dead
   const { items, hours, busy, notBefore } = await planRealign(db, now);
   const pick = only?.length ? items.filter((i) => only.includes(i.sessionId)) : items;
   const out: RealignResult = { moved: [], failed: [], noTime: [], more: false, whatsapp: { sent: 0, failed: 0, waiting: 0 } };
-  const { data: rows } = await db.from("one_one_sessions").select("id, dayschedule_booking_id, dayschedule_user_id, whatsapp_status").in("id", pick.map((p) => p.sessionId).concat("00000000-0000-0000-0000-000000000000"));
-  const byId = new Map((rows ?? []).map((r) => [r.id as string, r]));
+  const ids = pick.map((p) => p.sessionId).concat("00000000-0000-0000-0000-000000000000");
+  const sel = (c: string) => db.from("one_one_sessions").select(c).in("id", ids);
+  let rr = await sel("id, dayschedule_booking_id, dayschedule_user_id, whatsapp_status, zoom_meeting_id");
+  if (rr.error) rr = await sel("id, dayschedule_booking_id, dayschedule_user_id, whatsapp_status");
+  const byId = new Map(((rr.data ?? []) as unknown as { id: string; dayschedule_booking_id: number | null; whatsapp_status: string; zoom_meeting_id?: string | null }[]).map((r) => [r.id, r]));
+  const zoomCtx = await loadContext(db, now);
 
   for (const it of pick) {
     if (Date.now() > deadline) {
@@ -179,14 +182,18 @@ export async function runRealign(db: SupabaseClient, only: string[] | null, dead
       break;
     }
     const row = byId.get(it.sessionId);
-    const user = Number(row?.dayschedule_user_id) || 0;
+    const user = it.interviewerId;
     let to = it.to ? new Date(it.to) : null;
     let lastError = "";
     // Day.Schedule can refuse a time (taken, or outside its own calendar): try the next free one.
     for (let attempt = 0; to && attempt < 8; attempt++) {
       const end = new Date(to.getTime() + it.minutes * 60_000).toISOString();
       try {
-        if (row?.dayschedule_booking_id) {
+        if (row?.zoom_meeting_id) {
+          const conn = zoomCtx.zoom.get(it.interviewerId);
+          if (!conn) throw new Error("This interviewer's Zoom isn't attached (Settings → Zoom).");
+          await moveMeeting(toCreds(conn), row.zoom_meeting_id, { start: to, minutes: it.minutes });
+        } else if (row?.dayschedule_booking_id) {
           await rescheduleBooking(Number(row.dayschedule_booking_id), { start: to.toISOString(), end, reason: "The interviewer isn't available at the earlier time; moved to the next free slot." });
         }
         lastError = "";
@@ -219,7 +226,7 @@ export async function runRealign(db: SupabaseClient, only: string[] | null, dead
       rescheduled_at: nowIso,
       ...(resend ? { whatsapp_status: "waiting", whatsapp_kind: "rescheduled", whatsapp_sent_at: null, whatsapp_error: null } : {}),
     });
-    if (error) out.failed.push({ id: it.sessionId, name: it.name, error: `Moved on Day.Schedule, but the tracker didn't save it: ${error}` });
+    if (error) out.failed.push({ id: it.sessionId, name: it.name, error: `Moved, but the tracker didn't save it: ${error}` });
     else out.moved.push({ id: it.sessionId, name: it.name, from: it.from, to: to.toISOString(), interviewer: it.interviewer });
   }
   if (out.moved.length && Date.now() < deadline) {

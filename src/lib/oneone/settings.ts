@@ -25,6 +25,8 @@ export interface OneOneCampaign {
 }
 
 export interface OneOneSettings {
+  /** Where new 1:1s are made: Zoom meetings by the tracker (in-house) or Day.Schedule bookings. */
+  provider: "zoom" | "dayschedule";
   /** Book 1:1s automatically. */
   bookingOn: boolean;
   /** Send the "your 1:1 is aligned" WhatsApp. */
@@ -63,6 +65,7 @@ export const DEFAULT_MEDIA = {
 };
 
 export const DEFAULT_ONEONE: OneOneSettings = {
+  provider: "zoom",
   bookingOn: false,
   whatsappOn: false,
   minPercent: 50,
@@ -120,6 +123,7 @@ export function readOneOne(value: unknown): OneOneSettings {
   const from = num(o.sendFromHour, DEFAULT_ONEONE.sendFromHour, 0, 23);
   const to = num(o.sendToHour, DEFAULT_ONEONE.sendToHour, 1, 24);
   return {
+    provider: o.provider === "dayschedule" ? "dayschedule" : "zoom",
     bookingOn: o.bookingOn === true,
     whatsappOn: o.whatsappOn === true,
     minPercent: num(o.minPercent, DEFAULT_ONEONE.minPercent, 0, 100),

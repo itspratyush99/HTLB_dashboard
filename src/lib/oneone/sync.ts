@@ -21,6 +21,8 @@ import { campaignFor, KIND_LABEL, readOneOne, type OneOneSettings, type WhatsApp
 import { fitsHours, HOURS_KEY, readHours, type WorkingHours } from "./hours";
 import { reconcileUpcoming, type ImportSummary } from "./import";
 import { insertSessions } from "./session-db";
+import { busyFromSessions, inHouseAvailability } from "./slots";
+import { createMeeting, deleteMeeting, loadZoomConnections, toCreds, type ZoomConnectionRow, type ZoomMeeting } from "./zoom";
 import { sendReminders } from "./reminders";
 
 const ROLES: Role[] = ["HOS", "ZBM"];
@@ -53,6 +55,8 @@ export interface SyncContext {
   hours: WorkingHours;
   /** History import (Settings → 1:1): also look up earlier bookings that aren't in the tracker yet. */
   importPast?: boolean;
+  /** Each interviewer's Zoom (in-house 1:1s), by interviewer id. */
+  zoom: Map<number, ZoomConnectionRow>;
 }
 
 export interface SyncSummary {
@@ -75,11 +79,12 @@ export interface SyncSummary {
 }
 
 export async function loadContext(db: SupabaseClient, now = new Date()): Promise<SyncContext> {
-  const [settings, ivs, stage, hours] = await Promise.all([
+  const [settings, ivs, stage, hours, zoom] = await Promise.all([
     db.from("app_settings").select("value").eq("key", "oneone").maybeSingle(),
     db.from("interviewers").select("id, name, dayschedule_user_id, is_active, auto_book").order("id"),
     db.from("app_settings").select("value").eq("key", "oneone_aligned_stage_id").maybeSingle(),
     db.from("app_settings").select("value").eq("key", HOURS_KEY).maybeSingle(),
+    loadZoomConnections(db),
   ]);
   if (ivs.error) throw new Error(`Couldn't read interviewers: ${ivs.error.message}. Has 0020_one_one.sql been run?`);
   let aligned = Number(stage.data?.value) || null;
@@ -97,6 +102,7 @@ export async function loadContext(db: SupabaseClient, now = new Date()): Promise
     load: new Map(),
     now,
     hours: readHours(hours.data?.value, (ivs.data ?? []) as Interviewer[]),
+    zoom,
   };
 }
 
@@ -136,7 +142,98 @@ export interface BookTarget {
  * Books one candidate: links a session someone already booked on Day.Schedule for this email, or takes
  * the next free slot. Saves the session and moves the candidate to 1:1 Aligned with the interviewer.
  */
-export async function bookOne(ctx: SyncContext, t: BookTarget): Promise<{ ok: true; at: Date; interviewer: string | null; linked: boolean } | { ok: false; error: string; noSlot?: boolean }> {
+export type BookResult = { ok: true; at: Date; interviewer: string | null; linked: boolean } | { ok: false; error: string; noSlot?: boolean };
+
+/** Interviewers who can get new in-house (Zoom) 1:1s: active, switched on, and with Zoom attached. */
+export const zoomHosts = (ctx: SyncContext) => ctx.interviewers.filter((i) => i.is_active && i.auto_book && ctx.zoom.has(i.id)).map((i) => i.id);
+
+/** In-house: next free time (working hours minus sessions) and a Zoom meeting in that interviewer's account. */
+async function bookOneZoom(ctx: SyncContext, t: BookTarget): Promise<BookResult> {
+  const hosts = zoomHosts(ctx);
+  if (!hosts.length) return { ok: false, error: "No interviewer is switched on with Zoom attached (Settings → Zoom, and the 1:1 Aligned tab switches).", noSlot: true };
+  // Nobody gets two: an upcoming session for this person (not for "Rebook") is used as it is.
+  const { data: upcoming } = await ctx.db
+    .from("one_one_sessions")
+    .select("id, start_at, interviewer_id")
+    .eq("candidate_id", t.candidateId)
+    .eq("canceled", false)
+    .is("outcome", null)
+    .gt("start_at", ctx.now.toISOString())
+    .limit(1);
+  if (upcoming?.length) return { ok: false, error: "Already has an upcoming 1:1." };
+
+  const minutes = 10;
+  if (!ctx.availability[t.role]) {
+    // Every session of these interviewers from today on (both kinds) is busy time.
+    const { data } = await ctx.db
+      .from("one_one_sessions")
+      .select("interviewer_id, start_at, end_at")
+      .eq("canceled", false)
+      .gte("start_at", `${istDate(ctx.now)}T00:00:00+05:30`)
+      .in("interviewer_id", hosts);
+    const rows = (data ?? []) as { interviewer_id: number | null; start_at: string; end_at: string | null }[];
+    if (!ctx.load.size) {
+      for (const s of rows) {
+        const k = `${istDate(new Date(s.start_at))}|${s.interviewer_id}`;
+        ctx.load.set(k, (ctx.load.get(k) ?? 0) + 1);
+      }
+    }
+    const avail = inHouseAvailability({ hours: ctx.hours.hosts, interviewers: hosts, busy: busyFromSessions(rows), from: ctx.now, days: 10, minutes });
+    ctx.availability.HOS = avail; // same interviewers and hours for both roles
+    ctx.availability.ZBM = avail;
+  }
+  const slot = pickSlot(ctx.availability[t.role]!, {
+    notBefore: new Date(ctx.now.getTime() + ctx.settings.leadMinutes * 60_000),
+    taken: ctx.taken,
+    load: ctx.load,
+    hosts: new Set(hosts),
+    minutes,
+  });
+  if (!slot) return { ok: false, error: "No free time inside the working hours in the next 10 days.", noSlot: true };
+  const iv = ctx.interviewers.find((i) => i.id === slot.userId)!;
+  const conn = ctx.zoom.get(iv.id)!;
+  let meeting: ZoomMeeting;
+  try {
+    meeting = await createMeeting(toCreds(conn), { topic: `HTLB ${t.role} 1:1 · ${t.name}`, start: slot.start, minutes });
+  } catch (e) {
+    const msg = e instanceof Error ? e.message : String(e);
+    await ctx.db.from("zoom_connections").update({ last_error: msg }).eq("interviewer_id", iv.id);
+    return { ok: false, error: `${iv.name}'s Zoom: ${msg}` };
+  }
+  const insertError = await insertSessions(ctx.db, [{
+    candidate_id: t.candidateId,
+    role: t.role,
+    candidate_name: t.name,
+    email: t.email || null,
+    phone: t.phone,
+    interviewer_id: iv.id,
+    provider: "zoom",
+    zoom_meeting_id: String(meeting.id),
+    start_at: slot.start.toISOString(),
+    end_at: new Date(slot.start.getTime() + minutes * 60_000).toISOString(),
+    join_url: meeting.join_url,
+    source: t.rebookOf ? "rebook" : "auto",
+    rebook_of: t.rebookOf ?? null,
+    test_percentage: t.percentage,
+    test_submitted_at: t.submittedAt,
+    whatsapp_status: "waiting",
+    whatsapp_kind: t.rebookOf ? "rebooked" : "aligned",
+  }]);
+  if (insertError) {
+    await deleteMeeting(toCreds(conn), String(meeting.id)).catch(() => undefined);
+    return { ok: false, error: `Couldn't save the session: ${insertError}. Has 0025_zoom.sql been run?` };
+  }
+  await ctx.db.from("zoom_connections").update({ last_ok_at: new Date().toISOString(), last_error: null }).eq("interviewer_id", iv.id);
+  if (ctx.alignedStageId) await ctx.db.rpc("move_candidates", { p_ids: [t.candidateId], p_stage_id: ctx.alignedStageId, p_interviewer_id: iv.id });
+  const patch: Record<string, unknown> = { interview_at: slot.start.toISOString() };
+  const { data: cand } = await ctx.db.from("candidates").select("email").eq("id", t.candidateId).maybeSingle();
+  if (cand && !cand.email && t.email) Object.assign(patch, { email: t.email, email_norm: t.email.toLowerCase() });
+  await ctx.db.from("candidates").update(patch).eq("id", t.candidateId);
+  return { ok: true, at: slot.start, interviewer: iv.name, linked: false };
+}
+
+export async function bookOne(ctx: SyncContext, t: BookTarget): Promise<BookResult> {
+  if (ctx.settings.provider === "zoom") return bookOneZoom(ctx, t);
   const resources = [ctx.settings.resources.HOS, ctx.settings.resources.ZBM];
   let booking: { id: number; start: Date; end: Date | null; userId: number | null; joinUrl: string | null } | null = null;
   let linked = false;
@@ -406,6 +503,7 @@ export async function runSync(db: SupabaseClient, values: unknown[][] | null, tr
             sessions: (sessions.data ?? []) as ExistingSession[],
             settings: ctx.settings,
             clearedPosition: target.position,
+            needEmail: ctx.settings.provider === "dayschedule",
           });
           for (const [phone, w] of bp.why) {
             if (w.w === "not_in_tracker" && ident.waiting.has(phone)) bp.why.set(phone, { w: "review", m: "Waiting on the Review tab" });
@@ -431,14 +529,15 @@ export async function runSync(db: SupabaseClient, values: unknown[][] | null, tr
     picks.sort((a, b) => a.submittedAt.getTime() - b.submittedAt.getTime());
     const setWhy = (p: { role: Role; row: TestRow }, w: AlignWhy, m?: string) => whys[p.role]?.set(p.row.phone, m ? { w, m } : { w });
     if (!ctx.settings.bookingOn) summary.bookingOff = picks.length ? "Booking is switched off in Settings → 1:1." : undefined;
-    else if (!dayScheduleKeySet()) summary.bookingOff = "DAYSCHEDULE_API_KEY is missing in Vercel.";
-    else if (picks.length && !hostIds(ctx).size) summary.bookingOff = "No interviewer is switched on for automatic 1:1s (admins: 1:1 Aligned tab or Settings → 1:1).";
+    else if (ctx.settings.provider === "dayschedule" && !dayScheduleKeySet()) summary.bookingOff = "DAYSCHEDULE_API_KEY is missing in Vercel.";
+    else if (ctx.settings.provider === "dayschedule" && picks.length && !hostIds(ctx).size) summary.bookingOff = "No interviewer is switched on for automatic 1:1s (admins: 1:1 Aligned tab or Settings → 1:1).";
+    else if (ctx.settings.provider === "zoom" && picks.length && !zoomHosts(ctx).length) summary.bookingOff = "No interviewer is switched on with Zoom attached (Settings → Zoom, then the switches on the 1:1 Aligned tab).";
     else {
       let n = 0;
       const full = new Set<Role>();
       const done = new Set<string>(); // one session per person, even if they took both tests
       for (const p of picks) {
-        if (done.has(p.email) || done.has(p.row.phone)) continue;
+        if ((p.email && done.has(p.email)) || done.has(p.row.phone)) continue;
         if (full.has(p.role)) {
           setWhy(p, "no_slot");
           summary.noSlot = { ...summary.noSlot, [p.role]: (summary.noSlot?.[p.role] ?? 0) + 1 };
@@ -446,7 +545,7 @@ export async function runSync(db: SupabaseClient, values: unknown[][] | null, tr
         }
         // Day.Schedule refusing every booking means something is wrong for all: stop, don't hammer it.
         if (summary.bookingErrors.length >= 3 && !summary.booked.length) {
-          summary.bookingOff = "Stopped booking: Day.Schedule refused 3 in a row (see the errors).";
+          summary.bookingOff = `Stopped booking: ${ctx.settings.provider === "zoom" ? "Zoom" : "Day.Schedule"} refused 3 in a row (see the errors).`;
           break;
         }
         if (n >= ctx.settings.maxPerRun || Date.now() > deadline) {
@@ -468,7 +567,7 @@ export async function runSync(db: SupabaseClient, values: unknown[][] | null, tr
           if (r.ok) {
             summary.booked.push({ name, role: p.role, at: r.at.toISOString(), interviewer: r.interviewer, linked: r.linked || undefined });
             setWhy(p, "booked");
-            done.add(p.email);
+            if (p.email) done.add(p.email);
             done.add(p.row.phone);
           } else if (r.noSlot) {
             full.add(p.role);

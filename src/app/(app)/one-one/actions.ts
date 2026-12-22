@@ -18,7 +18,7 @@ import { readOneOne, type OneOneSettings, type WhatsAppKind } from "@/lib/oneone
 import { fetchSheetValues, sheetUrlSet } from "@/lib/oneone/sheet";
 import { bookOne, loadContext, runSync, sendWaiting, serviceClient, type SyncSummary } from "@/lib/oneone/sync";
 import { importWindow, reconcileUpcoming } from "@/lib/oneone/import";
-import { freeTimes, moveSession, SESSION_COLUMNS, type SessionToMove } from "@/lib/oneone/reschedule";
+import { freeTimes, moveSession, SESSION_COLUMNS, SESSION_COLUMNS_NEW, type SessionToMove } from "@/lib/oneone/reschedule";
 import { hasHours, HOURS_KEY, readHours, toDayScheduleAvailability, type WorkingHours } from "@/lib/oneone/hours";
 import { planRealign, runRealign, type RealignItem, type RealignResult } from "@/lib/oneone/realign";
 
@@ -51,7 +51,8 @@ async function sessionFor(sessionId: string) {
   if (!seen) return { error: "That session isn't yours or no longer exists." } as const;
   const db = serviceClient();
   if (!db) return { error: "SUPABASE_SERVICE_ROLE_KEY is missing in Vercel." } as const;
-  let r = await db.from("one_one_sessions").select(`${SESSION_COLUMNS}, reschedule_count`).eq("id", sessionId).maybeSingle();
+  let r = await db.from("one_one_sessions").select(`${SESSION_COLUMNS}, ${SESSION_COLUMNS_NEW}`).eq("id", sessionId).maybeSingle();
+  if (r.error) r = await db.from("one_one_sessions").select(`${SESSION_COLUMNS}, reschedule_count`).eq("id", sessionId).maybeSingle();
   if (r.error) r = await db.from("one_one_sessions").select(SESSION_COLUMNS).eq("id", sessionId).maybeSingle();
   if (!r.data) return { error: "That session no longer exists." } as const;
   return { db, s: r.data as SessionToMove & { canceled: boolean } } as const;
@@ -59,7 +60,6 @@ async function sessionFor(sessionId: string) {
 
 /** Free times this session can move to (its interviewer, inside the working hours, free on Day.Schedule). */
 export async function rescheduleOptions(input: { sessionId: string }): Promise<{ ok: true; times: string[]; current: string } | Fail> {
-  if (!dayScheduleKeySet()) return { ok: false, error: "DAYSCHEDULE_API_KEY is missing in Vercel." };
   const r = await sessionFor(input.sessionId);
   if ("error" in r) return { ok: false, error: r.error! };
   try {
@@ -72,10 +72,9 @@ export async function rescheduleOptions(input: { sessionId: string }): Promise<{
 
 /** Moves the session to the chosen time on Day.Schedule and in the tracker, and sends the "rescheduled" WhatsApp. */
 export async function rescheduleSession(input: { sessionId: string; start: string }): Promise<{ ok: true; at: string; whatsapp: SyncSummary["whatsapp"] } | Fail> {
-  if (!dayScheduleKeySet()) return { ok: false, error: "DAYSCHEDULE_API_KEY is missing in Vercel." };
   const r = await sessionFor(input.sessionId);
   if ("error" in r) return { ok: false, error: r.error! };
-  if (r.s.canceled) return { ok: false, error: "This session was cancelled on Day.Schedule." };
+  if (r.s.canceled) return { ok: false, error: "This session was cancelled." };
   const me = await getCurrentProfile();
   const ctx = await loadContext(r.db);
   const res = await moveSession(ctx, r.s, { start: input.start, reason: "Your interview has been moved to a new time by the HTLB team.", by: me?.id ?? null, kind: "rescheduled" });
@@ -91,7 +90,6 @@ export async function rescheduleSession(input: { sessionId: string; start: strin
  * Either way the "rebooked" WhatsApp goes out.
  */
 export async function rebook(input: { sessionId: string }): Promise<{ ok: true; at: string; interviewer: string | null } | Fail> {
-  if (!dayScheduleKeySet()) return { ok: false, error: "DAYSCHEDULE_API_KEY is missing in Vercel." };
   const r = await sessionFor(input.sessionId);
   if ("error" in r) return { ok: false, error: r.error! };
   const { db, s } = r;
@@ -108,7 +106,7 @@ export async function rebook(input: { sessionId: string }): Promise<{ ok: true; 
   }
 
   const { data: full } = await db.from("one_one_sessions").select("email, phone, test_percentage, test_submitted_at").eq("id", s.id).maybeSingle();
-  if (!full?.email) return { ok: false, error: "No email for this person: Day.Schedule needs one." };
+  if (!full?.email && ctx.settings.provider === "dayschedule") return { ok: false, error: "No email for this person: Day.Schedule needs one." };
   const { count } = await db
     .from("one_one_sessions")
     .select("id", { count: "exact", head: true })
@@ -121,10 +119,10 @@ export async function rebook(input: { sessionId: string }): Promise<{ ok: true; 
     candidateId: s.candidate_id,
     role: s.role as Role,
     name: s.candidate_name,
-    email: full.email as string,
-    phone: full.phone as string,
-    percentage: (full.test_percentage as number | null) ?? null,
-    submittedAt: (full.test_submitted_at as string | null) ?? null,
+    email: (full?.email as string | null) ?? "",
+    phone: (full?.phone as string | null) ?? "",
+    percentage: (full?.test_percentage as number | null) ?? null,
+    submittedAt: (full?.test_submitted_at as string | null) ?? null,
     rebookOf: s.id,
   });
   if (!res.ok) return { ok: false, error: res.error };
@@ -241,7 +239,14 @@ export async function setAutoBook(input: { id: number; on: boolean }): Promise<{
   const supabase = await createClient();
   const { data: iv } = await supabase.from("interviewers").select("name, dayschedule_user_id, is_active").eq("id", input.id).maybeSingle();
   if (!iv) return { ok: false, error: "That interviewer no longer exists." };
-  if (input.on && !iv.dayschedule_user_id) return { ok: false, error: `Add ${iv.name}'s Day.Schedule host id in Settings → 1:1 first.` };
+  if (input.on) {
+    const db = serviceClient();
+    const { data: st } = await supabase.from("app_settings").select("value").eq("key", "oneone").maybeSingle();
+    if (readOneOne(st?.value).provider === "zoom") {
+      const { data: z } = db ? await db.from("zoom_connections").select("interviewer_id").eq("interviewer_id", input.id).maybeSingle() : { data: null };
+      if (!z) return { ok: false, error: `${iv.name} hasn't attached Zoom yet (Settings → Zoom).` };
+    } else if (!iv.dayschedule_user_id) return { ok: false, error: `Add ${iv.name}'s Day.Schedule host id in Settings → 1:1 first.` };
+  }
   if (input.on && !iv.is_active) return { ok: false, error: `${iv.name} is removed from the interviewers list.` };
   const { error } = await supabase.from("interviewers").update({ auto_book: !!input.on }).eq("id", input.id);
   if (error) return { ok: false, error: error.message };

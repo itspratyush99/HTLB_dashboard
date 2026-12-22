@@ -153,6 +153,8 @@ export function planBookings(args: {
   settings: Pick<OneOneSettings, "minPercent" | "since">;
   /** Position of "JD and Assessment Test Cleared": people further along are left alone. */
   clearedPosition: number;
+  /** Day.Schedule needs an email; in-house Zoom 1:1s don't (the WhatsApp carries the link). */
+  needEmail?: boolean;
 }): BookingPlan {
   const since = Date.parse(args.settings.since);
   const live = args.sessions.filter((s) => !s.canceled);
@@ -196,8 +198,8 @@ export function planBookings(args: {
       why("further_along", c.stage_name);
       continue;
     }
-    const email = email0;
-    if (!email) {
+    const email = email0 ?? "";
+    if (!email && args.needEmail !== false) {
       plan.noEmail.push({ name: row.name ?? c.name, phone: row.phone, percentage: row.percentage });
       why("no_email");
       continue;

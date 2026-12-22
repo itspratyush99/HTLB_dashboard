@@ -1,7 +1,7 @@
 /**
  * Every update of the HTLB Candidate Tracker is named after a flower, in alphabetical order
  * (the way Android used sweets: Lollipop, KitKat…). Add the next release at the top.
- * Next names: Violet, Wisteria, Xeranthemum…
+ * Next names: Wisteria, Xeranthemum, Yarrow…
  */
 export interface Release {
   name: string;
@@ -10,6 +10,16 @@ export interface Release {
 }
 
 export const RELEASES: Release[] = [
+  {
+    name: "Violet",
+    date: "2026-12-22",
+    highlights: [
+      "1:1s are in-house: each one is a Zoom meeting in the interviewer's own Zoom, with its link in the WhatsApp (no Day.Schedule needed)",
+      "Settings → Zoom: a 6-step guide and Attach Zoom for every interviewer (checked with a test meeting; the secret is stored encrypted)",
+      "Reschedule and Rebook move the same Zoom meeting: same link, new time",
+      "Interviewer logins only see My 1:1s, My candidates and My Zoom",
+    ],
+  },
   {
     name: "Ushiki",
     date: "2026-12-22",

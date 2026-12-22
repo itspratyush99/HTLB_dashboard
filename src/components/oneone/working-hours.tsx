@@ -104,7 +104,7 @@ export function WorkingHoursPanel({ hours, interviewers, onSaved }: { hours: Wor
         <div className="grid gap-5 border-t border-black/5 px-4 py-4 sm:px-5">
           <p className="text-xs text-muted-foreground">
             New automatic bookings (and Rebook) only go inside these hours, never in a break, and only for interviewers switched on above. Sessions are 10 minutes. A date exception
-            replaces that day&apos;s hours (or makes it a day off). Saving also writes these hours to each interviewer&apos;s Day.Schedule schedule, so change hours here, not on Day.Schedule.
+            replaces that day&apos;s hours (or makes it a day off). Free times for new 1:1s come from these hours (Day.Schedule, while still connected, gets them too), so change hours here, not on Day.Schedule.
           </p>
           <div className="flex flex-wrap gap-1.5">
             {active.map((i) => (

@@ -102,6 +102,6 @@ export async function requireMailSender(): Promise<CurrentProfile> {
 export async function requireFullMember() {
   const { redirect } = await import("next/navigation");
   const viewer = toViewer(await getCurrentProfile());
-  if (viewer.interviewerOnly) redirect("/dashboard");
+  if (viewer.interviewerOnly) redirect("/one-one"); // interviewer logins: their 1:1s and candidates only
   return viewer;
 }

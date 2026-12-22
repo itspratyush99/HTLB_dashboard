@@ -1,4 +1,4 @@
-import { createClient, getCurrentProfile, toViewer } from "@/lib/supabase/server";
+import { createClient, getCurrentProfile, requireFullMember, toViewer } from "@/lib/supabase/server";
 import type { Interviewer, Stage } from "@/lib/candidates/types";
 import { PageHeader } from "@/components/page-header";
 import { ActivityFeed } from "@/components/activity/activity-feed";
@@ -6,6 +6,7 @@ import { ActivityFeed } from "@/components/activity/activity-feed";
 export const metadata = { title: "Activity Log" };
 
 export default async function ActivityPage() {
+  await requireFullMember(); // interviewer logins only see their 1:1s and candidates
   const supabase = await createClient();
   const [profile, profiles, stages, interviewers] = await Promise.all([
     getCurrentProfile(),

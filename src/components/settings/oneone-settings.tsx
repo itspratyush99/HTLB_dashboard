@@ -132,6 +132,21 @@ export function OneOneSettingsPanel({ data }: { data: OneOneSettingsData }) {
         </ul>
 
         <div className="grid gap-4 sm:grid-cols-2">
+          <label className="grid gap-1 text-xs font-medium sm:col-span-2">
+            New 1:1s are made with
+            <select
+              className="h-9 w-full max-w-md rounded-lg border border-black/10 bg-white/80 px-2 text-sm font-normal"
+              value={s.provider}
+              onChange={(e) => set({ provider: e.target.value === "dayschedule" ? "dayschedule" : "zoom" })}
+            >
+              <option value="zoom">Zoom, in-house (each interviewer&apos;s own Zoom; Settings → Zoom)</option>
+              <option value="dayschedule">Day.Schedule (old way)</option>
+            </select>
+            <span className="font-normal text-muted-foreground">
+              In-house: the tracker finds the next free time in the working hours and makes the meeting in that interviewer&apos;s Zoom; the WhatsApp carries the link.
+              Sessions already booked on Day.Schedule keep their links and finish as before.
+            </span>
+          </label>
           <label className="flex items-center gap-2 text-sm font-medium">
             <input type="checkbox" className="size-4 accent-primary" checked={s.bookingOn} onChange={(e) => set({ bookingOn: e.target.checked })} />
             Book 1:1s automatically

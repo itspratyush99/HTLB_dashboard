@@ -76,6 +76,7 @@ The files are in `supabase/migrations/`. For **each file, in this order**:
 | 22 | `0022_find_people.sql` | Better search, finding test-takers by email too, and the **Review** tab |
 | 23 | `0023_reschedule.sql` | **Reschedule** button and the three kinds of 1:1 WhatsApp (aligned · rescheduled · rebooked) |
 | 24 | `0024_reminders.sql` | The 1-hour WhatsApp reminder before each 1:1 |
+| 25 | `0025_zoom.sql` | In-house 1:1s: each interviewer's Zoom (**Settings → Zoom**), sessions made as Zoom meetings |
 
 > Supabase may warn about **"destructive operations"** on files 2, 4, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20 and 21. That's expected: they replace a helper column or function with a newer version. **Run query** is safe, and no candidate data is removed.
 >
@@ -718,3 +719,14 @@ Run **`0023_reschedule.sql`** in Supabase (SQL editor) once. Then:
 3. Paste the new `apps-script/OneOneSync.gs` into the sheet's Apps Script and run **installTrigger** once: it adds `remindNow`, every 10 minutes, next to the 2-hourly sync.
 
 Each session gets one reminder for its time, about 60 minutes before (Settings → 1:1 → *Reminder before the session (minutes)*), only between the WhatsApp sending hours. A session moved to another time gets a new reminder for the new time. No reminder for cancelled or already marked sessions, sessions starting in under 5 minutes, or people whose booking/rescheduled message went out less than 30 minutes earlier. On the 1:1 tab a bell shows who got theirs.
+
+## In-house 1:1s with Zoom (Violet)
+
+Day.Schedule is no longer needed for new 1:1s. Run **`0025_zoom.sql`** in Supabase once. Then:
+
+- **Each interviewer attaches their own Zoom** once: **Settings → Zoom** (team members and admins) or **My Zoom** (interviewer logins). The page has the 6 steps: make a *Server-to-Server OAuth* app called "HTLB Tracker" on your own Zoom account (marketplace.zoom.us → Developers → Build App), add the meeting and user scopes, activate it, and paste its Account ID, Client ID and Client Secret with your Zoom login email. *Test & attach* checks them and makes (and deletes) a test meeting. The secret is stored encrypted (AES-256-GCM, key from `ZOOM_ENCRYPTION_KEY`, or derived from `SUPABASE_SERVICE_ROLE_KEY` if that isn't set); nobody can read it back. Admins can attach for anyone.
+- **Settings → 1:1 → New 1:1s are made with: Zoom, in-house** (the default). The tracker takes the next free time inside the working hours (minus every session that interviewer already has, breaks and Monday off included), shares sessions between the interviewers switched on (1:1 Aligned tab; only those with Zoom attached can be switched on), and makes a Zoom meeting in that interviewer's account (waiting room on, 10 minutes). The WhatsApp and the reminder carry the link. An email is no longer needed to book.
+- **Reschedule / Rebook / move outside hours** move the same Zoom meeting (same link). Free Zoom limits: 100 meetings made or moved per interviewer per day; meetings end at 40 minutes.
+- Sessions already booked on Day.Schedule keep their links and finish as before. Once none are left, `DAYSCHEDULE_API_KEY` can be removed from Vercel.
+
+**Interviewer logins** now see only **My 1:1s**, **My candidates** (theirs only), **My Zoom**, and Mail if allowed. Every other page sends them to My 1:1s.

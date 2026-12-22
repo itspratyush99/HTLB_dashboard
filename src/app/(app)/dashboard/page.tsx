@@ -1,6 +1,6 @@
 import Link from "next/link";
 import { AlertTriangle, ArrowRight, CalendarDays, Sparkles, Users } from "lucide-react";
-import { createClient, getCurrentProfile, toViewer } from "@/lib/supabase/server";
+import { createClient, getCurrentProfile, requireFullMember, toViewer } from "@/lib/supabase/server";
 import { formatDate } from "@/lib/dates";
 import { PageHeader } from "@/components/page-header";
 import { Badge } from "@/components/ui/badge";
@@ -26,6 +26,7 @@ const roleLink = (role: string, f: object) => `/${role.toLowerCase()}?f=${encode
 
 /** Dashboard: one column per role with live counts. Every number links to the matching candidates. */
 export default async function DashboardPage() {
+  await requireFullMember(); // interviewer logins only see their 1:1s and candidates
   const supabase = await createClient();
   const [{ data, error }, profile] = await Promise.all([supabase.rpc("dashboard_stats"), getCurrentProfile()]);
   const viewer = toViewer(profile);
