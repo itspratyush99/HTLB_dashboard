@@ -58,26 +58,49 @@ async function sessionFor(sessionId: string) {
   return { db, s: r.data as SessionToMove & { canceled: boolean } } as const;
 }
 
-/** Free times this session can move to (its interviewer, inside the working hours, free on Day.Schedule). */
-export async function rescheduleOptions(input: { sessionId: string }): Promise<{ ok: true; times: string[]; current: string } | Fail> {
+/**
+ * Free times this session can move to: its own interviewer by default; admins can pick anyone in the
+ * team with Zoom attached (`interviewerId`). Admins also get that list of interviewers.
+ */
+export async function rescheduleOptions(input: { sessionId: string; interviewerId?: number | null }): Promise<
+  { ok: true; times: string[]; current: string; interviewerId: number | null; team?: { id: number; name: string; zoom: boolean }[] } | Fail
+> {
   const r = await sessionFor(input.sessionId);
   if ("error" in r) return { ok: false, error: r.error! };
+  const me = await getCurrentProfile();
+  const other = input.interviewerId != null && input.interviewerId !== r.s.interviewer_id;
+  if (other && !me?.is_admin) return { ok: false, error: "Only admins can give a session to someone else." };
   try {
     const ctx = await loadContext(r.db);
-    return { ok: true, times: await freeTimes(ctx, r.s), current: r.s.start_at };
+    const team = me?.is_admin
+      ? ctx.interviewers.filter((i) => i.is_active || i.id === r.s.interviewer_id).map((i) => ({ id: i.id, name: i.name, zoom: ctx.zoom.has(i.id) }))
+      : undefined;
+    const times = await freeTimes(ctx, r.s, 14, other ? Number(input.interviewerId) : null);
+    return { ok: true, times, current: r.s.start_at, interviewerId: other ? Number(input.interviewerId) : r.s.interviewer_id, team };
   } catch (e) {
     return { ok: false, error: e instanceof Error ? e.message : String(e) };
   }
 }
 
-/** Moves the session to the chosen time on Day.Schedule and in the tracker, and sends the "rescheduled" WhatsApp. */
-export async function rescheduleSession(input: { sessionId: string; start: string }): Promise<{ ok: true; at: string; whatsapp: SyncSummary["whatsapp"] } | Fail> {
+/**
+ * Moves the session to the chosen time (same interviewer: same meeting and link) or, for admins, to
+ * someone else in the team (a new meeting in their Zoom), and sends the "rescheduled" WhatsApp.
+ */
+export async function rescheduleSession(input: { sessionId: string; start: string; interviewerId?: number | null }): Promise<{ ok: true; at: string; whatsapp: SyncSummary["whatsapp"] } | Fail> {
   const r = await sessionFor(input.sessionId);
   if ("error" in r) return { ok: false, error: r.error! };
   if (r.s.canceled) return { ok: false, error: "This session was cancelled." };
   const me = await getCurrentProfile();
+  const other = input.interviewerId != null && input.interviewerId !== r.s.interviewer_id;
+  if (other && !me?.is_admin) return { ok: false, error: "Only admins can give a session to someone else." };
   const ctx = await loadContext(r.db);
-  const res = await moveSession(ctx, r.s, { start: input.start, reason: "Your interview has been moved to a new time by the HTLB team.", by: me?.id ?? null, kind: "rescheduled" });
+  const res = await moveSession(ctx, r.s, {
+    start: input.start,
+    reason: "Your interview has been moved to a new time by the HTLB team.",
+    by: me?.id ?? null,
+    kind: "rescheduled",
+    toInterviewer: other ? Number(input.interviewerId) : null,
+  });
   revalidatePath("/one-one");
   return res;
 }

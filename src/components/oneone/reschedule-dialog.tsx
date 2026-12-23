@@ -33,8 +33,17 @@ export function RescheduleDialog({
   const [pick, setPick] = useState<string | null>(null);
   const [day, setDay] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
+  // Admins: who takes the session (null = the same interviewer).
+  const [who, setWho] = useState<number | null>(null);
+  const [team, setTeam] = useState<{ id: number; name: string; zoom: boolean }[] | null>(null);
+  const [current, setCurrent] = useState<number | null>(null);
 
   const sid = session?.id ?? null;
+  useEffect(() => {
+    setWho(null);
+    setTeam(null);
+    setCurrent(null);
+  }, [sid]);
   useEffect(() => {
     if (!sid) return;
     let live = true;
@@ -42,9 +51,11 @@ export function RescheduleDialog({
     setError(null);
     setPick(null);
     setDay(null);
-    rescheduleOptions({ sessionId: sid }).then((r) => {
+    rescheduleOptions({ sessionId: sid, interviewerId: who }).then((r) => {
       if (!live) return;
       if (!r.ok) return setError(r.error);
+      if (r.team) setTeam(r.team);
+      if (who === null) setCurrent(r.interviewerId);
       setTimes(r.times);
       setPick(r.times[0] ?? null);
       setDay(r.times[0] ? dayKey(r.times[0]) : null);
@@ -52,7 +63,10 @@ export function RescheduleDialog({
     return () => {
       live = false;
     };
-  }, [sid]);
+  }, [sid, who]);
+
+  const other = who !== null && who !== current;
+  const whoName = other ? team?.find((t) => t.id === who)?.name ?? "" : session?.interviewer ?? "";
 
   const days = useMemo(() => {
     const m = new Map<string, string[]>();
@@ -63,11 +77,13 @@ export function RescheduleDialog({
   async function confirm() {
     if (!session || !pick) return;
     setSaving(true);
-    const r = await rescheduleSession({ sessionId: session.id, start: pick });
+    const r = await rescheduleSession({ sessionId: session.id, start: pick, interviewerId: other ? who : null });
     setSaving(false);
     if (!r.ok) return toast.error("Not rescheduled", { description: r.error });
     const wa = r.whatsapp.sent ? "The rescheduled WhatsApp was sent." : r.whatsapp.failed ? "The WhatsApp failed: see the message icon." : r.whatsapp.held ? `WhatsApp: ${r.whatsapp.held}` : "The WhatsApp goes out shortly.";
-    toast.success(`${session.candidate_name} moved to ${whenLabel(r.at)}`, { description: `Same Zoom link, new time. ${wa}` });
+    toast.success(`${session.candidate_name} moved to ${whenLabel(r.at)}${other ? ` with ${whoName}` : ""}`, {
+      description: `${other ? `A new meeting in ${whoName}'s Zoom (new link); the old one was removed.` : "Same Zoom link, new time."} ${wa}`,
+    });
     onDone();
   }
 
@@ -82,6 +98,25 @@ export function RescheduleDialog({
           </DialogDescription>
         </DialogHeader>
 
+        {team && team.length > 1 && (
+          <label className="grid gap-1 text-xs font-medium">
+            With
+            <select
+              className="h-9 w-full max-w-xs rounded-lg border border-black/10 bg-white/80 px-2 text-sm font-normal"
+              value={who ?? current ?? ""}
+              onChange={(e) => setWho(Number(e.target.value) === current ? null : Number(e.target.value))}
+              disabled={saving}
+            >
+              {team.map((t) => (
+                <option key={t.id} value={t.id} disabled={t.id !== current && !t.zoom}>
+                  {t.name}
+                  {t.id === current ? " (now)" : !t.zoom ? " (no Zoom attached)" : ""}
+                </option>
+              ))}
+            </select>
+            {other && <span className="font-normal text-muted-foreground">A new meeting is made in {whoName}&apos;s Zoom (new link) and the old one is removed.</span>}
+          </label>
+        )}
         {error ? (
           <p className="rounded-2xl bg-red-50 p-3 text-sm text-red-800">{error}</p>
         ) : !times ? (
@@ -89,7 +124,7 @@ export function RescheduleDialog({
             <Loader2 className="size-4 animate-spin" /> Finding free times…
           </p>
         ) : !times.length ? (
-          <p className="text-sm text-muted-foreground">No free time for {session?.interviewer} inside the working hours in the next 2 weeks.</p>
+          <p className="text-sm text-muted-foreground">No free time for {whoName} inside the working hours in the next 2 weeks.</p>
         ) : (
           <div className="grid gap-3">
             <div className="flex flex-wrap gap-1.5">
@@ -125,7 +160,7 @@ export function RescheduleDialog({
             Cancel
           </Button>
           <Button onClick={confirm} disabled={!pick || saving}>
-            {saving ? <Loader2 className="animate-spin" /> : <CalendarClock />} {pick ? `Move to ${whenLabel(pick)}` : "Move"}
+            {saving ? <Loader2 className="animate-spin" /> : <CalendarClock />} {pick ? `Move to ${whenLabel(pick)}${other ? ` with ${whoName}` : ""}` : "Move"}
           </Button>
         </DialogFooter>
       </DialogContent>

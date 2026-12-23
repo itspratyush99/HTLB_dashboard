@@ -6,9 +6,9 @@
  */
 import "server-only";
 import type { Role } from "@/lib/naukri/types";
-import { dayScheduleKeySet, getAvailability, rescheduleBooking } from "./dayschedule";
+import { cancelBooking, dayScheduleKeySet, getAvailability, rescheduleBooking } from "./dayschedule";
 import { busyFromSessions, inHouseAvailability } from "./slots";
-import { moveMeeting, toCreds } from "./zoom";
+import { createMeeting, deleteMeeting, moveMeeting, toCreds } from "./zoom";
 import { fitsHours, hasHours } from "./hours";
 import { istDate } from "./plan";
 import type { WhatsAppKind } from "./settings";
@@ -49,25 +49,29 @@ const SOONEST_MIN = 30;
  * Free times for this session's interviewer: free on Day.Schedule (so it accepts the move), inside the
  * tracker's working hours, at least 30 minutes away, over the next `days` days.
  */
-export async function freeTimes(ctx: SyncContext, s: SessionToMove, days = 14): Promise<string[]> {
+export async function freeTimes(ctx: SyncContext, s: SessionToMove, days = 14, toInterviewer?: number | null): Promise<string[]> {
   const now = Date.now();
-  const h = s.interviewer_id !== null ? ctx.hours.hosts[String(s.interviewer_id)] : undefined;
+  const other = toInterviewer != null && toInterviewer !== s.interviewer_id;
+  const who = other ? toInterviewer! : s.interviewer_id;
+  const h = who !== null ? ctx.hours.hosts[String(who)] : undefined;
   const minutes = minutesOf(s);
 
-  // Zoom (in-house), or a Day.Schedule session once Day.Schedule is gone: the tracker's own calendar.
-  if (isZoom(s) || !dayScheduleKeySet()) {
-    if (s.interviewer_id === null || !hasHours(h)) return [];
+  // Zoom (in-house), another interviewer, or a Day.Schedule session once Day.Schedule is gone:
+  // the tracker's own calendar (working hours minus that interviewer's sessions).
+  if (isZoom(s) || other || !dayScheduleKeySet()) {
+    if (who === null || !hasHours(h)) return [];
+    if (other && !ctx.zoom.has(who)) return [];
     const { data } = await ctx.db
       .from("one_one_sessions")
       .select("id, interviewer_id, start_at, end_at")
       .eq("canceled", false)
-      .eq("interviewer_id", s.interviewer_id)
+      .eq("interviewer_id", who)
       .neq("id", s.id)
       .gte("start_at", `${istDate(new Date(now))}T00:00:00+05:30`);
     const rows = (data ?? []) as { interviewer_id: number | null; start_at: string; end_at: string | null }[];
     const avail = inHouseAvailability({
       hours: ctx.hours.hosts,
-      interviewers: [s.interviewer_id],
+      interviewers: [who],
       busy: busyFromSessions(rows),
       from: new Date(now + SOONEST_MIN * 60_000),
       days,
@@ -104,8 +108,9 @@ export type MoveResult =
 export async function moveSession(
   ctx: SyncContext,
   s: SessionToMove,
-  a: { start: string; reason: string; by: string | null; kind?: WhatsAppKind; sendNow?: boolean },
+  a: { start: string; reason: string; by: string | null; kind?: WhatsAppKind; sendNow?: boolean; toInterviewer?: number | null },
 ): Promise<MoveResult> {
+  if (a.toInterviewer != null && a.toInterviewer !== s.interviewer_id) return moveToInterviewer(ctx, s, { ...a, toInterviewer: a.toInterviewer });
   const startMs = Date.parse(a.start);
   if (!Number.isFinite(startMs)) return { ok: false, error: "Choose a time." };
   if (startMs < Date.now() + 5 * 60_000) return { ok: false, error: "Choose a time in the future." };
@@ -164,6 +169,84 @@ export async function moveSession(
   if (s.outcome && ctx.alignedStageId) {
     await ctx.db.rpc("move_candidates", { p_ids: [s.candidate_id], p_stage_id: ctx.alignedStageId, p_interviewer_id: s.interviewer_id });
   }
+  await ctx.db.from("candidates").update({ interview_at: new Date(startMs).toISOString() }).eq("id", s.candidate_id);
+
+  const whatsapp = a.sendNow === false ? { sent: 0, failed: 0, waiting: 1 } : await sendWaiting({ ...ctx, now: new Date() }, Date.now() + 15_000, [s.id]);
+  return { ok: true, at: new Date(startMs).toISOString(), whatsapp };
+}
+
+/**
+ * Admins: the session moves to someone else in the team, at the chosen time. A new Zoom meeting is
+ * made in the new interviewer's Zoom (new link) and the old one removed: the old Zoom meeting is
+ * deleted, or the old Day.Schedule booking cancelled quietly (the WhatsApp tells the person).
+ */
+async function moveToInterviewer(
+  ctx: SyncContext,
+  s: SessionToMove,
+  a: { start: string; by: string | null; kind?: WhatsAppKind; sendNow?: boolean; toInterviewer: number },
+): Promise<MoveResult> {
+  const startMs = Date.parse(a.start);
+  if (!Number.isFinite(startMs)) return { ok: false, error: "Choose a time." };
+  if (startMs < Date.now() + 5 * 60_000) return { ok: false, error: "Choose a time in the future." };
+  const iv = ctx.interviewers.find((i) => i.id === a.toInterviewer);
+  const conn = ctx.zoom.get(a.toInterviewer);
+  if (!iv || !conn) return { ok: false, error: `${iv?.name ?? "That interviewer"} hasn't attached Zoom yet (Settings → Zoom).` };
+  const minutes = minutesOf(s);
+  const end = new Date(startMs + minutes * 60_000).toISOString();
+  const { data: clash } = await ctx.db
+    .from("one_one_sessions")
+    .select("id")
+    .eq("canceled", false)
+    .eq("interviewer_id", iv.id)
+    .lt("start_at", end)
+    .gt("end_at", new Date(startMs).toISOString())
+    .limit(1);
+  if (clash?.length) return { ok: false, error: `${iv.name} already has a session then. Pick another time.` };
+
+  let meeting;
+  try {
+    meeting = await createMeeting(toCreds(conn), { topic: `HTLB ${s.role} 1:1 · ${s.candidate_name}`, start: new Date(startMs), minutes });
+  } catch (e) {
+    return { ok: false, error: `${iv.name}'s Zoom: ${e instanceof Error ? e.message : String(e)}` };
+  }
+
+  // The old meeting / booking goes (best effort: the session has already moved either way).
+  const oldConn = s.interviewer_id !== null ? ctx.zoom.get(s.interviewer_id) : undefined;
+  if (s.zoom_meeting_id && oldConn) await deleteMeeting(toCreds(oldConn), s.zoom_meeting_id).catch(() => undefined);
+  if (!s.zoom_meeting_id && s.dayschedule_booking_id && dayScheduleKeySet()) {
+    await cancelBooking(Number(s.dayschedule_booking_id), `Moved to ${iv.name} by the HTLB team.`, false).catch(() => undefined);
+  }
+
+  const nowIso = new Date().toISOString();
+  const error = await updateSession(ctx.db, s.id, {
+    interviewer_id: iv.id,
+    provider: "zoom",
+    zoom_meeting_id: String(meeting.id),
+    join_url: meeting.join_url,
+    dayschedule_booking_id: null,
+    dayschedule_user_id: null,
+    start_at: new Date(startMs).toISOString(),
+    end_at: end,
+    outcome: null,
+    outcome_by: null,
+    outcome_at: null,
+    canceled: false,
+    rescheduled_at: nowIso,
+    rescheduled_by: a.by,
+    reschedule_count: (Number(s.reschedule_count) || 0) + 1,
+    whatsapp_status: "waiting",
+    whatsapp_kind: a.kind ?? "rescheduled",
+    whatsapp_sent_at: null,
+    whatsapp_error: null,
+    reminder_for: null,
+    updated_at: nowIso,
+  });
+  if (error) {
+    await deleteMeeting(toCreds(conn), String(meeting.id)).catch(() => undefined);
+    return { ok: false, error: `Not saved: ${error}` };
+  }
+  // The candidate: 1:1 Aligned with the new interviewer, at the new time.
+  if (ctx.alignedStageId) await ctx.db.rpc("move_candidates", { p_ids: [s.candidate_id], p_stage_id: ctx.alignedStageId, p_interviewer_id: iv.id });
   await ctx.db.from("candidates").update({ interview_at: new Date(startMs).toISOString() }).eq("id", s.candidate_id);
 
   const whatsapp = a.sendNow === false ? { sent: 0, failed: 0, waiting: 1 } : await sendWaiting({ ...ctx, now: new Date() }, Date.now() + 15_000, [s.id]);
