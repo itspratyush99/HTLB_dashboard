@@ -24,6 +24,7 @@ import {
   Upload,
   Users,
   X,
+  Star,
 } from "lucide-react";
 import { toast } from "sonner";
 import { createClient } from "@/lib/supabase/client";
@@ -47,7 +48,7 @@ import {
 } from "@/components/ui/dropdown-menu";
 import { Input } from "@/components/ui/input";
 import { CandidateDrawer } from "./candidate-drawer";
-import { BASE_COLUMNS, ROLE_COLUMN, screeningColumns, type CellContext, type Column } from "./columns";
+import { BASE_COLUMNS, ROLE_COLUMN, screeningColumns, StarButton, type CellContext, type Column } from "./columns";
 import { ExportDialog } from "./export-dialog";
 import { WhatsAppDialog } from "./whatsapp-dialog";
 import { AddCandidateDialog } from "./add-candidate-dialog";
@@ -68,6 +69,8 @@ interface Props {
   stages: Stage[];
   interviewers: Interviewer[];
   options: FilterOptions;
+  /** The Starred tab: only starred candidates (both roles), newest star first. */
+  starredOnly?: boolean;
 }
 
 /**
@@ -75,7 +78,7 @@ interface Props {
  * row selection (including "select all filtered results") and the bulk-sender export.
  * Filtering, sorting and paging happen in the database, so it stays fast with thousands of candidates.
  */
-export function RoleTab({ role, viewer, tags, stages, interviewers, options }: Props) {
+export function RoleTab({ role, viewer, tags, stages, interviewers, options, starredOnly = false }: Props) {
   const shortlistedStageId = stages.find((s) => s.is_default)?.id ?? null;
   const searchParams = useSearchParams();
   const supabase = useMemo(() => createClient(), []);
@@ -108,7 +111,24 @@ export function RoleTab({ role, viewer, tags, stages, interviewers, options }: P
   const [move, setMove] = useState<{ ids: string[]; heading: string; source: "selection" | "export" } | null>(null);
   const [interviewerOpen, setInterviewerOpen] = useState(false);
   const [deleteOpen, setDeleteOpen] = useState(false);
-  const cellContext = useMemo<CellContext>(() => ({ openCandidate: setDrawerId, shortlistedStageId }), [shortlistedStageId]);
+  // Star / unstar one person (shown at once; the Starred tab reloads so an unstarred person leaves it).
+  const toggleStar = useCallback(
+    async (row: CandidateRow) => {
+      const on = !row.starred;
+      setResult((r) => (r ? { ...r, rows: r.rows.map((x) => (x.id === row.id ? { ...x, starred: on } : x)) } : r));
+      const { error } = await supabase.rpc("set_starred", { p_ids: [row.id], p_value: on });
+      if (error) {
+        setResult((r) => (r ? { ...r, rows: r.rows.map((x) => (x.id === row.id ? { ...x, starred: !on } : x)) } : r));
+        toast.error("Couldn't save the star", { description: /set_starred/.test(error.message) ? "Run 0026_starred.sql in Supabase first." : error.message });
+        return;
+      }
+      toast.success(on ? `${row.name} starred` : `${row.name} unstarred`);
+      if (starredOnly && !on) loadRef.current?.();
+    },
+    [supabase, starredOnly],
+  );
+  const loadRef = useRef<(() => void) | null>(null);
+  const cellContext = useMemo<CellContext>(() => ({ openCandidate: setDrawerId, shortlistedStageId, toggleStar }), [shortlistedStageId, toggleStar]);
   // Tag dialog: which candidates, the suggested tag, and the title.
   const [tagDialog, setTagDialog] = useState<{ ids: string[]; suggested?: number | "none" | null; heading?: string } | null>(null);
   const [tagCounts, setTagCounts] = useState<{ total: number; none: number; tags: (ShortlistTag & { count: number })[] } | null>(null);
@@ -178,7 +198,7 @@ export function RoleTab({ role, viewer, tags, stages, interviewers, options }: P
     const [{ data, error }, counts, rc] = await Promise.all([
       supabase.rpc("search_candidates", {
         p_role: roleParam(role),
-        p_filters: cleanFilters(filters),
+        p_filters: cleanFilters(starredOnly ? { ...filters, starred: "yes" } : filters),
         p_sort: sort,
         p_desc: desc,
         p_limit: pageSize,
@@ -198,7 +218,7 @@ export function RoleTab({ role, viewer, tags, stages, interviewers, options }: P
     setResult(data as SearchResult);
     if (counts && !counts.error) setTagCounts(counts.data as typeof tagCounts);
     if (!rc.error) setReschedCounts((rc.data as ReschedCount[]) ?? []);
-  }, [supabase, role, filters, sort, desc, page, pageSize, viewer.interviewerOnly]);
+  }, [supabase, role, filters, sort, desc, page, pageSize, viewer.interviewerOnly, starredOnly]);
 
   useEffect(() => {
     load();
@@ -242,6 +262,21 @@ export function RoleTab({ role, viewer, tags, stages, interviewers, options }: P
       return next;
     });
 
+  useEffect(() => {
+    loadRef.current = load;
+  }, [load]);
+
+  async function markStarred(value: boolean) {
+    const { data, error } = await supabase.rpc("set_starred", { p_ids: [...selected], p_value: value });
+    if (error) {
+      toast.error("Couldn't save", { description: /set_starred/.test(error.message) ? "Run 0026_starred.sql in Supabase first." : error.message });
+      return;
+    }
+    const r = data as { changed: number; unchanged: number };
+    toast.success(value ? `${r.changed} starred` : `${r.changed} unstarred`, { description: r.unchanged ? `${r.unchanged} already ${value ? "starred" : "not starred"}` : undefined });
+    load();
+  }
+
   async function markRescheduled(value: boolean) {
     setReschedSaving(true);
     const { data, error } = await supabase.rpc("set_rescheduled", { p_ids: [...selected], p_value: value });
@@ -262,7 +297,7 @@ export function RoleTab({ role, viewer, tags, stages, interviewers, options }: P
 
   async function selectAllFiltered() {
     setSelectingAll(true);
-    const { data, error } = await supabase.rpc("candidate_ids", { p_role: roleParam(role), p_filters: cleanFilters(filters) });
+    const { data, error } = await supabase.rpc("candidate_ids", { p_role: roleParam(role), p_filters: cleanFilters(starredOnly ? { ...filters, starred: "yes" } : filters) });
     setSelectingAll(false);
     if (error) return toast.error("Couldn't select all", { description: error.message });
     setSelected((s) => new Set([...s, ...((data as string[]) ?? [])]));
@@ -281,11 +316,17 @@ export function RoleTab({ role, viewer, tags, stages, interviewers, options }: P
       {/* Title row */}
       <div className="flex flex-wrap items-end justify-between gap-3">
         <div>
-          <h1 className="text-2xl font-semibold tracking-tight sm:text-[32px] sm:leading-tight">{roleLabel(role)} candidates</h1>
+          <h1 className="text-2xl font-semibold tracking-tight sm:text-[32px] sm:leading-tight">{starredOnly ? "Starred candidates" : `${roleLabel(role)} candidates`}</h1>
           <p className="mt-1 text-sm text-muted-foreground">
-            {ROLE_NAMES[role]} ·{" "}
+            {starredOnly ? "Top people for sales · star anyone with the ☆ in front of their name" : ROLE_NAMES[role]} ·{" "}
             {result ? (
-              <>Showing <b className="text-foreground">{total.toLocaleString("en-IN")}</b> of {roleTotal.toLocaleString("en-IN")} candidates</>
+              starredOnly ? (
+                <>
+                  <b className="text-foreground">{total.toLocaleString("en-IN")}</b> starred
+                </>
+              ) : (
+                <>Showing <b className="text-foreground">{total.toLocaleString("en-IN")}</b> of {roleTotal.toLocaleString("en-IN")} candidates</>
+              )
             ) : (
               "Loading…"
             )}
@@ -455,6 +496,22 @@ export function RoleTab({ role, viewer, tags, stages, interviewers, options }: P
             >
               <ArrowRightLeft /> Move to stage…
             </Button>
+            <DropdownMenu>
+              <DropdownMenuTrigger asChild>
+                <Button size="sm" variant="outline">
+                  <Star className="text-amber-500" /> Star…
+                </Button>
+              </DropdownMenuTrigger>
+              <DropdownMenuContent align="end">
+                <DropdownMenuLabel className="text-xs font-normal text-muted-foreground">The {selected.size} selected</DropdownMenuLabel>
+                <DropdownMenuItem onSelect={() => void markStarred(true)}>
+                  <Star className="text-amber-500" fill="currentColor" /> Star them
+                </DropdownMenuItem>
+                <DropdownMenuItem onSelect={() => void markStarred(false)}>
+                  <X /> Remove the star
+                </DropdownMenuItem>
+              </DropdownMenuContent>
+            </DropdownMenu>
             {reschedCounts.length > 0 && (
               <DropdownMenu>
                 <DropdownMenuTrigger asChild>
@@ -511,11 +568,11 @@ export function RoleTab({ role, viewer, tags, stages, interviewers, options }: P
           </label>
         )}
         {rows.map((r) => (
-          <MobileCard key={r.id} row={r} showRole={role === "ALL"} selected={selected.has(r.id)} onToggle={(on) => toggleRow(r.id, on)} onOpen={() => setDrawerId(r.id)} />
+          <MobileCard key={r.id} row={r} showRole={role === "ALL"} selected={selected.has(r.id)} onToggle={(on) => toggleRow(r.id, on)} onOpen={() => setDrawerId(r.id)} onStar={() => void toggleStar(r)} />
         ))}
         {!loading && !rows.length && (
           <p className="glass rounded-2xl px-4 py-10 text-center text-sm text-muted-foreground">
-            {error ? `Couldn't load: ${error}` : roleTotal === 0 ? `No ${role === "ALL" ? "" : `${role} `}candidates yet.` : "No candidates match these filters."}
+            {error ? `Couldn't load: ${error}` : starredOnly && !Object.keys(cleanFilters(filters)).length ? "No starred candidates yet: tap the ☆ in front of a name." : roleTotal === 0 ? `No ${role === "ALL" ? "" : `${role} `}candidates yet.` : "No candidates match these filters."}
           </p>
         )}
       </div>
@@ -552,7 +609,9 @@ export function RoleTab({ role, viewer, tags, stages, interviewers, options }: P
                   <td colSpan={visibleColumns.length + 1} className="px-3 py-16 text-center text-muted-foreground">
                     {error
                       ? `Couldn't load: ${error}`
-                      : roleTotal === 0
+                      : starredOnly && !Object.keys(cleanFilters(filters)).length
+                        ? <>No starred candidates yet. Click the ☆ in front of a name (on any list), or select people and use <b>Star…</b>.</>
+                        : roleTotal === 0
                         ? <>No {role === "ALL" ? "" : `${role} `}candidates yet. <Link className="text-primary hover:underline" href="/uploads/new">Upload a Naukri file</Link> to add some.</>
                         : "No candidates match these filters."}
                   </td>
@@ -742,7 +801,7 @@ function TableRow({
 }
 
 /** Phone layout of one candidate: tap the card to select, tap the name to open details. */
-function MobileCard({ row: r, showRole, selected, onToggle, onOpen }: { row: CandidateRow; showRole?: boolean; selected: boolean; onToggle: (on: boolean) => void; onOpen: () => void }) {
+function MobileCard({ row: r, showRole, selected, onToggle, onOpen, onStar }: { row: CandidateRow; showRole?: boolean; selected: boolean; onToggle: (on: boolean) => void; onOpen: () => void; onStar: () => void }) {
   return (
     <div
       className={cn("glass flex gap-3 rounded-2xl p-3 transition-colors", selected && "border-gold/50 bg-gold-soft/80")}
@@ -754,7 +813,10 @@ function MobileCard({ row: r, showRole, selected, onToggle, onOpen }: { row: Can
       <Checkbox className="mt-1" checked={selected} onCheckedChange={(v) => onToggle(v === true)} aria-label={`Select ${r.name}`} />
       <div className="min-w-0 flex-1">
         <div className="flex items-start justify-between gap-2">
-          <button type="button" className="truncate text-left text-[15px] font-semibold" onClick={onOpen}>{r.name}</button>
+          <span className="flex min-w-0 items-center gap-1.5">
+            <StarButton on={!!r.starred} onClick={onStar} />
+            <button type="button" className="truncate text-left text-[15px] font-semibold" onClick={onOpen}>{r.name}</button>
+          </span>
           {r.profile_url && (
             <a href={r.profile_url} target="_blank" rel="noopener noreferrer" className="shrink-0 p-1 text-primary/70" aria-label="Naukri profile">
               <ExternalLink className="size-4" />

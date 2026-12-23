@@ -77,6 +77,7 @@ The files are in `supabase/migrations/`. For **each file, in this order**:
 | 23 | `0023_reschedule.sql` | **Reschedule** button and the three kinds of 1:1 WhatsApp (aligned · rescheduled · rebooked) |
 | 24 | `0024_reminders.sql` | The 1-hour WhatsApp reminder before each 1:1 |
 | 25 | `0025_zoom.sql` | In-house 1:1s: each interviewer's Zoom (**Settings → Zoom**), sessions made as Zoom meetings |
+| 26 | `0026_starred.sql` | **Starred** tab: star the top people for sales |
 
 > Supabase may warn about **"destructive operations"** on files 2, 4, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20 and 21. That's expected: they replace a helper column or function with a newer version. **Run query** is safe, and no candidate data is removed.
 >
@@ -731,3 +732,7 @@ Day.Schedule is no longer needed for new 1:1s. Run **`0025_zoom.sql`** in Supaba
 - Sessions already booked on Day.Schedule keep their links and finish as before. Once none are left, `DAYSCHEDULE_API_KEY` can be removed from Vercel.
 
 **Interviewer logins** now see only **My 1:1s**, **My candidates** (theirs only), **My Zoom**, and Mail if allowed. Every other page sends them to My 1:1s.
+
+## Starred (Wisteria)
+
+Run **`0026_starred.sql`** once. Every candidate list (All, ZBM, HOS, My candidates) has a ☆ in front of each name: click it to star the person (top for sales), click again to remove it. Several at once: select them, then **Star… → Star them / Remove the star**. The candidate panel has the star too. The **Starred** tab lists everyone starred (both roles, with the usual search, filters, export and bulk actions); the filter panel also has *Starred / Not starred*. Stars are shared by the whole team; interviewer logins can star their own candidates and see those in their Starred tab.

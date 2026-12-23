@@ -17,6 +17,7 @@ export interface Filters {
   stage_ids?: number[];
   interviewer_ids?: string[]; // interviewer ids as text, or "none"
   rescheduled?: "yes" | "no"; // 1:1 rescheduled or not
+  starred?: "yes" | "no"; // starred or not
   tag_ids?: string[]; // Shortlisted tag ids as text, or "none" (= Shortlisted with no tag)
   created_from?: string; // YYYY-MM-DD (IST)
   created_to?: string;
@@ -108,6 +109,7 @@ export function describeFilters(f: Filters, stages: Stage[], interviewers: Inter
     });
   if (f.tag_ids?.length)
     chips.push({ key: "tag_ids", label: `Tag: ${list(f.tag_ids.map((id) => (id === "none" ? "No tag" : tags.find((t) => String(t.id) === id)?.name ?? "?")))}` });
+  if (f.starred) chips.push({ key: "starred", label: f.starred === "yes" ? "Starred" : "Not starred" });
   if (f.rescheduled) chips.push({ key: "rescheduled", label: f.rescheduled === "yes" ? "Rescheduled" : "Not rescheduled" });
   if (f.created_from || f.created_to) chips.push({ key: "created", label: `Uploaded ${dateRange(f.created_from, f.created_to)}` });
   if (f.applied_from || f.applied_to) chips.push({ key: "applied", label: `Applied ${dateRange(f.applied_from, f.applied_to)}` });

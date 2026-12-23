@@ -4,6 +4,7 @@ import { useCallback, useEffect, useMemo, useState } from "react";
 import { ArrowRightLeft, CalendarClock, Download, ExternalLink, Loader2, Mail, MessageCircle, MessageSquareReply, Tag as TagIcon, Trash2, Upload, UserRound, Users } from "lucide-react";
 import { toast } from "sonner";
 import { RESCHEDULED_COLOR, sourceLabel } from "@/lib/candidates/rescheduled";
+import { StarButton } from "./columns";
 import { formatInterviewTime } from "@/lib/interview-list/parse";
 import { createClient } from "@/lib/supabase/client";
 import { formatDate, formatDateTime } from "@/lib/dates";
@@ -107,6 +108,17 @@ export function CandidateDrawer({
     afterChange();
   }
 
+  const [starSaving, setStarSaving] = useState(false);
+  async function toggleStar() {
+    if (!detail) return;
+    setStarSaving(true);
+    const { error } = await supabase.rpc("set_starred", { p_ids: [detail.id], p_value: !detail.starred });
+    setStarSaving(false);
+    if (error) return toast.error("Couldn't save the star", { description: /set_starred/.test(error.message) ? "Run 0026_starred.sql in Supabase first." : error.message });
+    toast.success(detail.starred ? "Star removed" : "Starred: top person for sales");
+    afterChange();
+  }
+
   const afterChange = () => {
     load();
     onChanged();
@@ -131,6 +143,7 @@ export function CandidateDrawer({
           <>
             <div className="border-b px-6 py-4">
               <div className="flex flex-wrap items-center gap-2 pr-6">
+                <StarButton on={!!detail.starred} onClick={() => !starSaving && void toggleStar()} size="size-5" />
                 <DialogTitle className="text-xl">{detail.name}</DialogTitle>
                 <Badge color={ROLE_COLORS[detail.role]}>{detail.role}</Badge>
               </div>
@@ -145,6 +158,7 @@ export function CandidateDrawer({
                 )}
                 {detail.interview_at && <Badge color="#0f766e" className="px-2.5 py-1 text-sm">1:1 {formatInterviewTime(detail.interview_at)}</Badge>}
                 {detail.rescheduled && <Badge color={RESCHEDULED_COLOR} className="px-2.5 py-1 text-sm">Rescheduled</Badge>}
+                {detail.starred && <Badge color="#d97706" className="px-2.5 py-1 text-sm">★ Starred</Badge>}
                 {detail.interviewer_name && <Badge color={detail.interviewer_color} className="px-2.5 py-1 text-sm">{detail.interviewer_name}</Badge>}
                 <span className="text-xs text-muted-foreground">in this stage since {formatDate(detail.stage_changed_at)}</span>
               </div>
