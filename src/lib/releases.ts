@@ -1,7 +1,7 @@
 /**
  * Every update of the HTLB Candidate Tracker is named after a flower, in alphabetical order
  * (the way Android used sweets: Lollipop, KitKat…). Add the next release at the top.
- * Next names: Wisteria, Xeranthemum, Yarrow…
+ * Next names: Xeranthemum, Yarrow, Zinnia…
  */
 export interface Release {
   name: string;
@@ -10,6 +10,14 @@ export interface Release {
 }
 
 export const RELEASES: Release[] = [
+  {
+    name: "Wisteria",
+    date: "2026-12-23",
+    highlights: [
+      "Starred tab: star the top people for sales with the ☆ in front of their name, or several at once with Star…",
+      "Filter by Starred / Not starred on any list",
+    ],
+  },
   {
     name: "Violet",
     date: "2026-12-22",

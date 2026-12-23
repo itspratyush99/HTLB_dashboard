@@ -3,7 +3,7 @@
  * `sort` is the key understood by the search_candidates database function.
  * Screening-question columns are added per role from the questions found in uploads.
  */
-import { ExternalLink } from "lucide-react";
+import { ExternalLink, Star } from "lucide-react";
 import { formatDate } from "@/lib/dates";
 import type { CandidateRow } from "@/lib/candidates/types";
 import { Badge } from "@/components/ui/badge";
@@ -15,6 +15,27 @@ import { ROLE_COLORS } from "@/lib/brand";
 export interface CellContext {
   openCandidate: (id: string) => void;
   shortlistedStageId: number | null; // tags only exist in this stage
+  /** Star / unstar one candidate (Starred tab). */
+  toggleStar?: (row: CandidateRow) => void;
+}
+
+/** The star in front of a name: filled = starred. */
+export function StarButton({ on, onClick, size = "size-4" }: { on: boolean; onClick: () => void; size?: string }) {
+  return (
+    <button
+      type="button"
+      onClick={(e) => {
+        e.stopPropagation();
+        onClick();
+      }}
+      title={on ? "Starred: click to unstar" : "Star (top person for sales)"}
+      aria-label={on ? "Unstar" : "Star"}
+      aria-pressed={on}
+      className={on ? "text-amber-500 hover:text-amber-600" : "text-black/20 hover:text-amber-500"}
+    >
+      <Star className={size} fill={on ? "currentColor" : "none"} />
+    </button>
+  );
 }
 
 export interface Column {
@@ -51,6 +72,7 @@ export const BASE_COLUMNS: Column[] = [
     className: "min-w-44 whitespace-nowrap font-medium",
     render: (r, ctx) => (
       <span className="inline-flex items-center gap-1.5">
+        {ctx.toggleStar && <StarButton on={!!r.starred} onClick={() => ctx.toggleStar!(r)} />}
         <button
           type="button"
           className="text-left font-medium hover:text-primary hover:underline"

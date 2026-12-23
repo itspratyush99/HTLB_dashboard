@@ -24,6 +24,7 @@ import {
   UserRound,
   Users,
   UsersRound,
+  Star,
   Video,
   X, ShieldQuestion } from "lucide-react";
 import { logout } from "@/lib/logout";
@@ -46,6 +47,7 @@ import {
 /** Main navigation, in the order from the brief. */
 const NAV: { href: string; label: string; icon: typeof Users; fullOnly?: boolean; mailOnly?: boolean; adminOnly?: boolean }[] = [
   { href: "/all", label: "All", icon: UsersRound },
+  { href: "/starred", label: "Starred", icon: Star },
   { href: "/zbm", label: "ZBM", icon: Users },
   { href: "/hos", label: "HOS", icon: UserRound },
   { href: "/test", label: "Test", icon: ClipboardCheck, fullOnly: true },
@@ -65,6 +67,7 @@ const NAV: { href: string; label: string; icon: typeof Users; fullOnly?: boolean
 const INTERVIEWER_NAV: { href: string; label: string; icon: typeof Users; mailOnly?: boolean }[] = [
   { href: "/one-one", label: "My 1:1s", icon: CalendarCheck },
   { href: "/all", label: "My candidates", icon: UsersRound },
+  { href: "/starred", label: "Starred", icon: Star },
   { href: "/mail", label: "Mail", icon: Mail, mailOnly: true },
   { href: "/zoom", label: "My Zoom", icon: Video },
 ];

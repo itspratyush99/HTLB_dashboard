@@ -127,6 +127,18 @@ function PanelBody({
           </div>
         </Section>
 
+        <Section title="Starred">
+          <Segmented<"all" | "yes" | "no">
+            value={d.starred ?? "all"}
+            onChange={(v) => set("starred", v === "all" ? undefined : v)}
+            options={[
+              { value: "all", label: "All" },
+              { value: "yes", label: "Starred" },
+              { value: "no", label: "Not starred" },
+            ]}
+          />
+        </Section>
+
         <Section title="1:1 rescheduled">
           <Segmented<"all" | "yes" | "no">
             value={d.rescheduled ?? "all"}

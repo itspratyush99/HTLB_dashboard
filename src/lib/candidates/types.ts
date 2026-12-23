@@ -50,6 +50,8 @@ export interface CandidateRow {
   source?: "naukri" | "test_file" | "interview_file" | "manual"; // added from a test / interviewer file: details pending Naukri
   interview_at?: string | null; // 1:1 date/time from a booking file
   rescheduled?: boolean; // 1:1 interview rescheduled (only in 1:1 Aligned)
+  starred?: boolean; // top people for sales (Starred tab; 0026_starred.sql)
+  starred_at?: string | null;
   rescheduled_at?: string | null;
   tag_name: string | null; // 72h / 48h / 24h / Hold (Shortlisted only)
   tag_color: string | null;

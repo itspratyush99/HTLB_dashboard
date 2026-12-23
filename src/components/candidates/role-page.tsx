@@ -15,7 +15,7 @@ const EMPTY_OPTIONS: FilterOptions = {
 };
 
 /** Server part of a role tab: loads stages, interviewers and filter pick-lists, then hands over to the table. */
-export async function RolePage({ role }: { role: RoleScope }) {
+export async function RolePage({ role, starredOnly = false }: { role: RoleScope; starredOnly?: boolean }) {
   const supabase = await createClient();
   const [profile, stages, interviewers, options, tags] = await Promise.all([
     getCurrentProfile(),
@@ -47,6 +47,7 @@ export async function RolePage({ role }: { role: RoleScope }) {
         stages={(stages.data ?? []) as Stage[]}
         interviewers={(interviewers.data ?? []) as Interviewer[]}
         options={{ ...EMPTY_OPTIONS, ...((options.data ?? {}) as Partial<FilterOptions>) }}
+        starredOnly={starredOnly}
       />
     </Suspense>
   );
