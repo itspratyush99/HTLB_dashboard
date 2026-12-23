@@ -58,7 +58,7 @@ export async function freeTimes(ctx: SyncContext, s: SessionToMove, days = 14, t
 
   // Zoom (in-house), another interviewer, or a Day.Schedule session once Day.Schedule is gone:
   // the tracker's own calendar (working hours minus that interviewer's sessions).
-  if (isZoom(s) || other || !dayScheduleKeySet()) {
+  if (isZoom(s) || other || !dayScheduleKeySet() || ctx.settings.provider === "zoom") {
     if (who === null || !hasHours(h)) return [];
     if (other && !ctx.zoom.has(who)) return [];
     const { data } = await ctx.db
@@ -111,6 +111,11 @@ export async function moveSession(
   a: { start: string; reason: string; by: string | null; kind?: WhatsAppKind; sendNow?: boolean; toInterviewer?: number | null },
 ): Promise<MoveResult> {
   if (a.toInterviewer != null && a.toInterviewer !== s.interviewer_id) return moveToInterviewer(ctx, s, { ...a, toInterviewer: a.toInterviewer });
+  // A Day.Schedule session once 1:1s are in-house (or Day.Schedule is gone): it becomes a Zoom meeting
+  // in the same interviewer's Zoom (new link), and the Day.Schedule booking is cancelled quietly.
+  if (!isZoom(s) && s.interviewer_id !== null && (ctx.settings.provider === "zoom" || !dayScheduleKeySet())) {
+    return moveToInterviewer(ctx, s, { ...a, toInterviewer: s.interviewer_id });
+  }
   const startMs = Date.parse(a.start);
   if (!Number.isFinite(startMs)) return { ok: false, error: "Choose a time." };
   if (startMs < Date.now() + 5 * 60_000) return { ok: false, error: "Choose a time in the future." };
@@ -198,6 +203,7 @@ async function moveToInterviewer(
     .select("id")
     .eq("canceled", false)
     .eq("interviewer_id", iv.id)
+    .neq("id", s.id)
     .lt("start_at", end)
     .gt("end_at", new Date(startMs).toISOString())
     .limit(1);

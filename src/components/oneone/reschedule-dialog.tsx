@@ -82,7 +82,7 @@ export function RescheduleDialog({
     if (!r.ok) return toast.error("Not rescheduled", { description: r.error });
     const wa = r.whatsapp.sent ? "The rescheduled WhatsApp was sent." : r.whatsapp.failed ? "The WhatsApp failed: see the message icon." : r.whatsapp.held ? `WhatsApp: ${r.whatsapp.held}` : "The WhatsApp goes out shortly.";
     toast.success(`${session.candidate_name} moved to ${whenLabel(r.at)}${other ? ` with ${whoName}` : ""}`, {
-      description: `${other ? `A new meeting in ${whoName}'s Zoom (new link); the old one was removed.` : "Same Zoom link, new time."} ${wa}`,
+      description: `${other ? `A new meeting in ${whoName}'s Zoom (new link); the old one was removed.` : "New time; the WhatsApp carries the Zoom link."} ${wa}`,
     });
     onDone();
   }
