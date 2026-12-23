@@ -26,6 +26,8 @@ export const RELEASES: Release[] = [
       "Settings → Zoom: a 6-step guide and Attach Zoom for every interviewer (checked with a test meeting; the secret is stored encrypted)",
       "Reschedule and Rebook move the same Zoom meeting: same link, new time",
       "Interviewer logins only see My 1:1s, My candidates and My Zoom",
+      "Admins can reschedule a 1:1 to someone else in the team (new meeting in their Zoom)",
+      "Switching interviewers on no longer needs a Day.Schedule host id",
     ],
   },
   {

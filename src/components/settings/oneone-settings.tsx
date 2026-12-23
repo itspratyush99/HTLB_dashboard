@@ -296,8 +296,8 @@ export function OneOneSettingsPanel({ data }: { data: OneOneSettingsData }) {
       </Panel>
 
       <Panel
-        title="Interviewers on Day.Schedule"
-        description="Who gets new automatic 1:1s (only the ones ticked; anyone added later starts unticked), which Day.Schedule host each interviewer is, and which login sees their sessions on the 1:1 Aligned tab. Interviewer-only logins always see their own. Sessions someone books by hand on Day.Schedule are still linked, whoever the host is."
+        title="Interviewers"
+        description="Who gets new automatic 1:1s (only the ones ticked; anyone added later starts unticked) and which login sees their sessions on the 1:1 Aligned tab. With Zoom in-house, a ticked interviewer gets 1:1s once their Zoom is attached (Settings → Zoom). The Day.Schedule host id is only for the old Day.Schedule bookings and can be left empty."
       >
         <table className="w-full text-sm">
           <thead className="text-left text-xs text-muted-foreground">
