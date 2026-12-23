@@ -201,7 +201,8 @@ export async function saveHosts(input: { id: number; dayschedule_user_id: number
     const ds = h.dayschedule_user_id === null ? null : Math.round(Number(h.dayschedule_user_id));
     if (ds !== null && !(ds > 0)) return { ok: false, error: "A Day.Schedule host id must be a number." };
     if (h.profile_id !== null && !UUID.test(h.profile_id)) return { ok: false, error: "Invalid login." };
-    if (h.auto_book && !ds) return { ok: false, error: "Give the Day.Schedule host id before switching on automatic 1:1s." };
+    // No Day.Schedule id needed any more: with Zoom in-house, someone ticked gets 1:1s once their Zoom
+    // is attached (Settings → Zoom); with Day.Schedule, once they have a host id. Until then they're skipped.
     const { error } = await supabase.from("interviewers").update({ dayschedule_user_id: ds, profile_id: h.profile_id, auto_book: !!h.auto_book }).eq("id", h.id);
     if (error) return { ok: false, error: error.message };
   }
@@ -239,14 +240,8 @@ export async function setAutoBook(input: { id: number; on: boolean }): Promise<{
   const supabase = await createClient();
   const { data: iv } = await supabase.from("interviewers").select("name, dayschedule_user_id, is_active").eq("id", input.id).maybeSingle();
   if (!iv) return { ok: false, error: "That interviewer no longer exists." };
-  if (input.on) {
-    const db = serviceClient();
-    const { data: st } = await supabase.from("app_settings").select("value").eq("key", "oneone").maybeSingle();
-    if (readOneOne(st?.value).provider === "zoom") {
-      const { data: z } = db ? await db.from("zoom_connections").select("interviewer_id").eq("interviewer_id", input.id).maybeSingle() : { data: null };
-      if (!z) return { ok: false, error: `${iv.name} hasn't attached Zoom yet (Settings → Zoom).` };
-    } else if (!iv.dayschedule_user_id) return { ok: false, error: `Add ${iv.name}'s Day.Schedule host id in Settings → 1:1 first.` };
-  }
+  // Anyone can be switched on; they only get new 1:1s once their Zoom is attached (Settings → Zoom),
+  // or, while still on Day.Schedule, once they have a host id.
   if (input.on && !iv.is_active) return { ok: false, error: `${iv.name} is removed from the interviewers list.` };
   const { error } = await supabase.from("interviewers").update({ auto_book: !!input.on }).eq("id", input.id);
   if (error) return { ok: false, error: error.message };
