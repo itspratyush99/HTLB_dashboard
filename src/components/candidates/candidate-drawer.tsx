@@ -1,7 +1,8 @@
 "use client";
 
 import { useCallback, useEffect, useMemo, useState } from "react";
-import { ArrowRightLeft, CalendarClock, Download, ExternalLink, Loader2, Mail, MessageCircle, MessageSquareReply, Tag as TagIcon, Trash2, Upload, UserRound, Users } from "lucide-react";
+import { ArrowRightLeft, CalendarClock, CalendarPlus, Download, ExternalLink, Loader2, Mail, MessageCircle, MessageSquareReply, Tag as TagIcon, Trash2, Upload, UserRound, Users } from "lucide-react";
+import { ScheduleDialog } from "@/components/oneone/schedule-dialog";
 import { toast } from "sonner";
 import { RESCHEDULED_COLOR, sourceLabel } from "@/lib/candidates/rescheduled";
 import { StarButton } from "./columns";
@@ -68,6 +69,7 @@ export function CandidateDrawer({
   const [moveOpen, setMoveOpen] = useState(false);
   const [interviewerOpen, setInterviewerOpen] = useState(false);
   const [deleteOpen, setDeleteOpen] = useState(false);
+  const [scheduleOpen, setScheduleOpen] = useState(false);
 
   const load = useCallback(async () => {
     if (!candidateId) return;
@@ -171,6 +173,11 @@ export function CandidateDrawer({
                   <Button size="sm" variant="outline" disabled={reschedSaving} onClick={toggleRescheduled}>
                     {reschedSaving ? <Loader2 className="animate-spin" /> : <CalendarClock />}
                     {detail.rescheduled ? "Remove Rescheduled" : "Mark Rescheduled"}
+                  </Button>
+                )}
+                {viewer?.isAdmin && (detail.role === "HOS" || detail.role === "ZBM") && (
+                  <Button size="sm" variant="outline" onClick={() => setScheduleOpen(true)} title="Book a 1:1 with any interviewer at a free time (any stage)">
+                    <CalendarPlus /> Schedule 1:1…
                   </Button>
                 )}
                 {viewer?.canSendEmail && (
@@ -333,6 +340,16 @@ export function CandidateDrawer({
               viewer={viewer}
               onMoved={afterChange}
             />
+            {viewer?.isAdmin && (
+              <ScheduleDialog
+                candidate={scheduleOpen ? { id: detail.id, name: detail.name } : null}
+                onClose={() => setScheduleOpen(false)}
+                onDone={() => {
+                  setScheduleOpen(false);
+                  afterChange();
+                }}
+              />
+            )}
             <InterviewerDialog open={interviewerOpen} onOpenChange={setInterviewerOpen} ids={[detail.id]} interviewers={interviewers} onChanged={afterChange} />
             <DeleteDialog
               open={deleteOpen}
