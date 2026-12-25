@@ -25,7 +25,9 @@ import {
   Users,
   X,
   Star,
+  CalendarPlus,
 } from "lucide-react";
+import { BulkScheduleDialog } from "@/components/oneone/bulk-schedule-dialog";
 import { toast } from "sonner";
 import { createClient } from "@/lib/supabase/client";
 import { cleanFilters, decodeFilters, describeFilters, encodeFilters, removeFilter, type Filters } from "@/lib/candidates/filters";
@@ -110,6 +112,7 @@ export function RoleTab({ role, viewer, tags, stages, interviewers, options, sta
   // Move dialog: which candidates, and whether they came from the selection or an export.
   const [move, setMove] = useState<{ ids: string[]; heading: string; source: "selection" | "export" } | null>(null);
   const [interviewerOpen, setInterviewerOpen] = useState(false);
+  const [bulkSchedule, setBulkSchedule] = useState<string[] | null>(null);
   const [deleteOpen, setDeleteOpen] = useState(false);
   // Star / unstar one person (shown at once; the Starred tab reloads so an unstarred person leaves it).
   const toggleStar = useCallback(
@@ -532,6 +535,11 @@ export function RoleTab({ role, viewer, tags, stages, interviewers, options, sta
                 </DropdownMenuContent>
               </DropdownMenu>
             )}
+            {viewer.isAdmin && (
+              <Button size="sm" variant="outline" onClick={() => setBulkSchedule([...selected])} title="Book 1:1s for everyone selected with one interviewer, at their free times">
+                <CalendarPlus /> Schedule 1:1s…
+              </Button>
+            )}
             {!viewer.interviewerOnly && (
               <Button size="sm" variant="outline" onClick={() => setTagDialog({ ids: [...selected] })}>
                 <TagIcon /> Tag…
@@ -706,6 +714,7 @@ export function RoleTab({ role, viewer, tags, stages, interviewers, options, sta
           load();
         }}
       />
+      {viewer.isAdmin && <BulkScheduleDialog ids={bulkSchedule} onClose={() => setBulkSchedule(null)} onDone={load} />}
       <InterviewerDialog open={interviewerOpen} onOpenChange={setInterviewerOpen} ids={[...selected]} interviewers={interviewers} onChanged={load} />
       {!viewer.interviewerOnly && (
         <AddCandidateDialog

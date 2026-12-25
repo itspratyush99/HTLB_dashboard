@@ -9,6 +9,8 @@ import "server-only";
 import type { Role } from "@/lib/naukri/types";
 import { istDate } from "./plan";
 import { insertSessions } from "./session-db";
+import type { WhatsAppKind } from "./settings";
+import { assignTimes, messageFor, type Prior } from "./schedule-plan";
 import { busyFromSessions, inHouseAvailability } from "./slots";
 import { sendWaiting, type SyncContext, type SyncSummary } from "./sync";
 import { createMeeting, deleteMeeting, toCreds } from "./zoom";
@@ -37,8 +39,55 @@ export async function freeTimesFor(ctx: SyncContext, interviewerId: number, days
   return avail.slots.flatMap((d) => d.hours.map((h) => h.time));
 }
 
+
+const digits10 = (v: unknown) => String(v ?? "").replace(/\D/g, "").slice(-10);
+const validMobile = (c: { primary_phone?: unknown; alternate_phone?: unknown }) =>
+  [c.primary_phone, c.alternate_phone].map(digits10).find((p) => /^[6-9]\d{9}$/.test(p)) ?? "";
+const istWhen = (iso: string) => new Intl.DateTimeFormat("en-IN", { timeZone: "Asia/Kolkata", day: "numeric", month: "short", hour: "numeric", minute: "2-digit" }).format(new Date(iso));
+
+export type PlanItem = { id: string; name: string; role: string | null; start: string | null; kind: WhatsAppKind | null; skip: string | null };
+
+/** Bulk: who gets which of the interviewer's free times (nothing is booked here). */
+export async function planBulk(ctx: SyncContext, a: { ids: string[]; interviewerId: number; fromDay?: string | null }): Promise<PlanItem[]> {
+  const ids = [...new Set(a.ids)].slice(0, 200);
+  const { data: cands } = await ctx.db.from("candidates").select("id, name, role, primary_phone, alternate_phone").in("id", ids);
+  const { data: sess } = await ctx.db
+    .from("one_one_sessions")
+    .select("id, candidate_id, outcome, start_at")
+    .in("candidate_id", ids)
+    .eq("canceled", false);
+  const byCand = new Map<string, Prior[]>();
+  for (const r of (sess ?? []) as (Prior & { candidate_id: string })[]) byCand.set(r.candidate_id, [...(byCand.get(r.candidate_id) ?? []), r]);
+  const now = Date.now();
+
+  const order = new Map(ids.map((id, i) => [id, i]));
+  const rows = ((cands ?? []) as { id: string; name: string; role: string | null; primary_phone: string | null; alternate_phone: string | null }[]).sort(
+    (x, y) => (order.get(x.id) ?? 0) - (order.get(y.id) ?? 0),
+  );
+  const items: PlanItem[] = rows.map((c) => {
+    const prior = byCand.get(c.id) ?? [];
+    const upcoming = prior.filter((p) => !p.outcome && Date.parse(p.start_at) > now).sort((x, y) => Date.parse(x.start_at) - Date.parse(y.start_at))[0];
+    let skip: string | null = null;
+    if (c.role !== "HOS" && c.role !== "ZBM") skip = "No role (HOS/ZBM)";
+    else if (!validMobile(c)) skip = "No valid mobile";
+    else if (upcoming) skip = `Already has a 1:1 on ${istWhen(upcoming.start_at)}`;
+    return { id: c.id, name: c.name, role: c.role, start: null, kind: skip ? null : messageFor(prior).kind, skip };
+  });
+
+  const want = items.filter((i) => !i.skip);
+  if (want.length) {
+    const days = Math.min(45, 14 + Math.ceil(want.length / 10) * 2);
+    const times = assignTimes(await freeTimesFor(ctx, a.interviewerId, days), want.length, MINUTES, a.fromDay);
+    want.forEach((it, i) => {
+      if (times[i]) it.start = times[i];
+      else it.skip = `No free time left in the next ${days} days`;
+    });
+  }
+  return items;
+}
+
 export type ScheduleResult =
-  | { ok: true; at: string; interviewer: string; whatsapp: SyncSummary["whatsapp"] }
+  | { ok: true; at: string; interviewer: string; kind: WhatsAppKind; whatsapp: SyncSummary["whatsapp"] }
   | { ok: false; error: string };
 
 export async function scheduleOneOne(ctx: SyncContext, a: { candidateId: string; interviewerId: number; start: string }): Promise<ScheduleResult> {
@@ -50,8 +99,7 @@ export async function scheduleOneOne(ctx: SyncContext, a: { candidateId: string;
   if (!c) return { ok: false, error: "Candidate not found." };
   const role = c.role as Role | null;
   if (role !== "HOS" && role !== "ZBM") return { ok: false, error: "Give this candidate a role (HOS or ZBM) first." };
-  const digits = (v: unknown) => String(v ?? "").replace(/\D/g, "").slice(-10);
-  const phone = [c.primary_phone, c.alternate_phone].map(digits).find((p) => /^[6-9]\d{9}$/.test(p)) ?? "";
+  const phone = validMobile(c);
   if (!/^[6-9]\d{9}$/.test(phone)) return { ok: false, error: "This candidate has no valid mobile, so the WhatsApp with the link can't reach them." };
 
   const iv = ctx.interviewers.find((i) => i.id === Number(a.interviewerId));
@@ -59,18 +107,11 @@ export async function scheduleOneOne(ctx: SyncContext, a: { candidateId: string;
   if (!iv || !conn) return { ok: false, error: `${iv?.name ?? "That interviewer"} hasn't attached Zoom yet (Settings → Zoom).` };
 
   // One upcoming 1:1 per person: an existing one is moved with Reschedule instead.
-  const { data: upcoming } = await ctx.db
-    .from("one_one_sessions")
-    .select("start_at")
-    .eq("candidate_id", c.id)
-    .eq("canceled", false)
-    .is("outcome", null)
-    .gt("start_at", new Date().toISOString())
-    .limit(1);
-  if (upcoming?.length) {
-    const when = new Intl.DateTimeFormat("en-IN", { timeZone: "Asia/Kolkata", day: "numeric", month: "short", hour: "numeric", minute: "2-digit" }).format(new Date(upcoming[0].start_at));
-    return { ok: false, error: `${c.name} already has a 1:1 on ${when}. Use Reschedule on the 1:1 tab to change it.` };
-  }
+  const { data: priorRows } = await ctx.db.from("one_one_sessions").select("id, outcome, start_at").eq("candidate_id", c.id).eq("canceled", false);
+  const prior = (priorRows ?? []) as Prior[];
+  const upcoming = prior.filter((p) => !p.outcome && Date.parse(p.start_at) > Date.now()).sort((x, y) => Date.parse(x.start_at) - Date.parse(y.start_at))[0];
+  if (upcoming) return { ok: false, error: `${c.name} already has a 1:1 on ${istWhen(upcoming.start_at)}. Use Reschedule on the 1:1 tab to change it.` };
+  const msg = messageFor(prior);
 
   const end = new Date(startMs + MINUTES * 60_000).toISOString();
   const { data: clash } = await ctx.db
@@ -106,11 +147,12 @@ export async function scheduleOneOne(ctx: SyncContext, a: { candidateId: string;
       start_at: new Date(startMs).toISOString(),
       end_at: end,
       join_url: meeting.join_url,
-      source: "auto",
+      source: msg.rebookOf ? "rebook" : "auto",
+      rebook_of: msg.rebookOf,
       test_percentage: snap?.[0]?.test_percentage ?? null,
       test_submitted_at: snap?.[0]?.test_submitted_at ?? null,
       whatsapp_status: "waiting",
-      whatsapp_kind: "aligned",
+      whatsapp_kind: msg.kind,
     },
   ]);
   if (insertError) {
@@ -121,9 +163,13 @@ export async function scheduleOneOne(ctx: SyncContext, a: { candidateId: string;
 
   // The candidate: 1:1 Aligned with this interviewer, whatever stage they were in.
   if (ctx.alignedStageId) await ctx.db.rpc("move_candidates", { p_ids: [c.id], p_stage_id: ctx.alignedStageId, p_interviewer_id: iv.id });
-  await ctx.db.from("candidates").update({ interview_at: new Date(startMs).toISOString() }).eq("id", c.id);
+  // A second 1:1 (after a no-show or any earlier one) also gets the Rescheduled mark on 1:1 Aligned.
+  await ctx.db
+    .from("candidates")
+    .update(msg.kind === "aligned" ? { interview_at: new Date(startMs).toISOString() } : { interview_at: new Date(startMs).toISOString(), rescheduled: true })
+    .eq("id", c.id);
 
   const { data: row } = await ctx.db.from("one_one_sessions").select("id").eq("zoom_meeting_id", String(meeting.id)).maybeSingle();
   const whatsapp = row ? await sendWaiting({ ...ctx, now: new Date() }, Date.now() + 15_000, [row.id as string]) : { sent: 0, failed: 0, waiting: 1 };
-  return { ok: true, at: new Date(startMs).toISOString(), interviewer: iv.name, whatsapp };
+  return { ok: true, at: new Date(startMs).toISOString(), interviewer: iv.name, kind: msg.kind, whatsapp };
 }

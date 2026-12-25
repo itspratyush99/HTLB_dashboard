@@ -19,7 +19,7 @@ import { fetchSheetValues, sheetUrlSet } from "@/lib/oneone/sheet";
 import { bookOne, loadContext, runSync, sendWaiting, serviceClient, type SyncSummary } from "@/lib/oneone/sync";
 import { importWindow, reconcileUpcoming } from "@/lib/oneone/import";
 import { freeTimes, moveSession, SESSION_COLUMNS, SESSION_COLUMNS_NEW, type SessionToMove } from "@/lib/oneone/reschedule";
-import { freeTimesFor, scheduleOneOne } from "@/lib/oneone/schedule";
+import { freeTimesFor, planBulk, scheduleOneOne, type PlanItem } from "@/lib/oneone/schedule";
 import { hasHours, HOURS_KEY, readHours, toDayScheduleAvailability, type WorkingHours } from "@/lib/oneone/hours";
 import { planRealign, runRealign, type RealignItem, type RealignResult } from "@/lib/oneone/realign";
 
@@ -396,7 +396,7 @@ export async function scheduleOptions(input: { candidateId: string; interviewerI
 }
 
 export async function scheduleOneOneNow(input: { candidateId: string; interviewerId: number; start: string }): Promise<
-  { ok: true; at: string; interviewer: string; whatsapp: SyncSummary["whatsapp"] } | Fail
+  { ok: true; at: string; interviewer: string; kind: string; whatsapp: SyncSummary["whatsapp"] } | Fail
 > {
   const me = await getCurrentProfile();
   if (!me?.is_admin) return { ok: false, error: "Only admins can schedule a 1:1 by hand." };
@@ -407,4 +407,27 @@ export async function scheduleOneOneNow(input: { candidateId: string; interviewe
   const r = await scheduleOneOne(ctx, input);
   revalidatePath("/one-one");
   return r;
+}
+
+/** Bulk Schedule 1:1s (admins): the plan for the selected people with one interviewer. Books nothing. */
+export async function bulkSchedulePlan(input: { ids: string[]; interviewerId?: number | null; fromDay?: string | null }): Promise<
+  { ok: true; team: { id: number; name: string }[]; interviewerId: number | null; items: PlanItem[] } | Fail
+> {
+  const me = await getCurrentProfile();
+  if (!me?.is_admin) return { ok: false, error: "Only admins can schedule 1:1s by hand." };
+  const ids = (input.ids ?? []).filter((id) => UUID.test(id));
+  if (!ids.length) return { ok: false, error: "Select people first." };
+  if (ids.length > 200) return { ok: false, error: "Up to 200 people at a time." };
+  if (input.fromDay && !/^\d{4}-\d{2}-\d{2}$/.test(input.fromDay)) return { ok: false, error: "Invalid day." };
+  const db = serviceClient();
+  if (!db) return { ok: false, error: "SUPABASE_SERVICE_ROLE_KEY is missing in Vercel." };
+  const ctx = await loadContext(db);
+  const team = ctx.interviewers.filter((i) => i.is_active && ctx.zoom.has(i.id)).map((i) => ({ id: i.id, name: i.name }));
+  const pick = team.find((t) => t.id === input.interviewerId)?.id ?? team[0]?.id ?? null;
+  if (pick === null) return { ok: true, team, interviewerId: null, items: [] };
+  try {
+    return { ok: true, team, interviewerId: pick, items: await planBulk(ctx, { ids, interviewerId: pick, fromDay: input.fromDay ?? null }) };
+  } catch (e) {
+    return { ok: false, error: e instanceof Error ? e.message : String(e) };
+  }
 }
