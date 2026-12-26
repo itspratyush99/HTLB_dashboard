@@ -3,6 +3,7 @@
 import { useEffect, useMemo, useRef, useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
 import { AlertTriangle, CalendarClock, Check, CheckCircle2, ChevronDown, Clock, Loader2, BellRing, MessageCircle, RefreshCw, RotateCcw, UserX, Video, XCircle } from "lucide-react";
+import { notMarkedCount } from "@/app/(app)/sessions/actions";
 import { toast } from "sonner";
 import type { Interviewer, Stage } from "@/lib/candidates/types";
 import type { Viewer } from "@/lib/viewer";
@@ -263,6 +264,8 @@ export function OneOneView(props: {
           )}
         </div>
       </div>
+
+      <NotMarkedBanner mine={viewer.interviewerOnly} />
 
       {!viewer.interviewerOnly && (!props.status.bookingOn || !props.status.whatsappOn || !props.status.dayScheduleKey) && (
         <p className="flex items-start gap-2 rounded-2xl border border-amber-300/60 bg-amber-50/70 px-4 py-3 text-sm text-amber-900">
@@ -661,5 +664,30 @@ function Runs({ runs }: { runs: OneOneRun[] }) {
         })}
       </ul>
     </section>
+  );
+}
+
+/** Past sessions (last 30 days) nobody marked yet: the Sessions numbers need them marked. */
+function NotMarkedBanner({ mine }: { mine: boolean }) {
+  const [n, setN] = useState(0);
+  useEffect(() => {
+    let live = true;
+    notMarkedCount().then((r) => live && r.ok && setN(r.count));
+    return () => {
+      live = false;
+    };
+  }, []);
+  if (!n) return null;
+  return (
+    <p className="flex items-start gap-2 rounded-2xl border border-amber-300/60 bg-amber-50/70 px-4 py-3 text-sm text-amber-900">
+      <AlertTriangle className="mt-0.5 size-4 shrink-0" />
+      <span>
+        <b>{n}</b> past session{n === 1 ? "" : "s"} {mine ? "of yours " : ""}not marked yet (last 30 days). Press Selected, Rejected or No-show on each so the{" "}
+        <a className="font-medium underline" href="/sessions">
+          Sessions
+        </a>{" "}
+        numbers are right.
+      </span>
+    </p>
   );
 }

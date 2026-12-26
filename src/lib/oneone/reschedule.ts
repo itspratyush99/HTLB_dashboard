@@ -12,7 +12,7 @@ import { createMeeting, deleteMeeting, moveMeeting, toCreds } from "./zoom";
 import { fitsHours, hasHours } from "./hours";
 import { istDate } from "./plan";
 import type { WhatsAppKind } from "./settings";
-import { updateSession } from "./session-db";
+import { logMove, updateSession } from "./session-db";
 import { sendWaiting, type SyncContext, type SyncSummary } from "./sync";
 
 export interface SessionToMove {
@@ -169,6 +169,17 @@ export async function moveSession(
     updated_at: nowIso,
   });
   if (error) return { ok: false, error: `Moved on Day.Schedule, but the tracker didn't save it: ${error}. Press Sync now.` };
+  await logMove(ctx.db, {
+    session_id: s.id,
+    candidate_id: s.candidate_id,
+    role: s.role ?? null,
+    from_interviewer_id: s.interviewer_id,
+    to_interviewer_id: s.interviewer_id,
+    from_start: s.start_at,
+    to_start: new Date(startMs).toISOString(),
+    from_outcome: s.outcome ?? null,
+    moved_by: a.by,
+  });
 
   // The candidate: back to 1:1 Aligned if a button had moved them on, and the new interview time.
   if (s.outcome && ctx.alignedStageId) {
@@ -251,6 +262,17 @@ async function moveToInterviewer(
     await deleteMeeting(toCreds(conn), String(meeting.id)).catch(() => undefined);
     return { ok: false, error: `Not saved: ${error}` };
   }
+  await logMove(ctx.db, {
+    session_id: s.id,
+    candidate_id: s.candidate_id,
+    role: s.role ?? null,
+    from_interviewer_id: s.interviewer_id,
+    to_interviewer_id: iv.id,
+    from_start: s.start_at,
+    to_start: new Date(startMs).toISOString(),
+    from_outcome: s.outcome ?? null,
+    moved_by: a.by,
+  });
   // The candidate: 1:1 Aligned with the new interviewer, at the new time.
   if (ctx.alignedStageId) await ctx.db.rpc("move_candidates", { p_ids: [s.candidate_id], p_stage_id: ctx.alignedStageId, p_interviewer_id: iv.id });
   await ctx.db.from("candidates").update({ interview_at: new Date(startMs).toISOString() }).eq("id", s.candidate_id);

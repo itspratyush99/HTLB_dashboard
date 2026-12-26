@@ -27,3 +27,25 @@ export async function insertSessions(db: SupabaseClient, rows: Record<string, un
   const retry = await db.from("one_one_sessions").insert(rows.map(strip));
   return retry.error?.message ?? null;
 }
+
+/** Keep a record of a 1:1 being moved (Sessions calculator). Never blocks the move itself. */
+export async function logMove(
+  db: SupabaseClient,
+  m: {
+    session_id: string;
+    candidate_id: string;
+    role: string | null;
+    from_interviewer_id: number | null;
+    to_interviewer_id: number | null;
+    from_start: string;
+    to_start: string;
+    from_outcome: string | null;
+    moved_by: string | null;
+  },
+): Promise<void> {
+  try {
+    await db.from("one_one_session_moves").insert({ ...m, source: "move" });
+  } catch {
+    /* table not there yet (0027 not run): the move still happens */
+  }
+}
