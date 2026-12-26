@@ -26,7 +26,7 @@ import {
   UsersRound,
   Star,
   Video,
-  X, ShieldQuestion } from "lucide-react";
+  X, ShieldQuestion, Calculator } from "lucide-react";
 import { logout } from "@/lib/logout";
 import { CURRENT_RELEASE } from "@/lib/releases";
 import { WhatsNew } from "@/components/whats-new";
@@ -52,6 +52,7 @@ const NAV: { href: string; label: string; icon: typeof Users; fullOnly?: boolean
   { href: "/hos", label: "HOS", icon: UserRound },
   { href: "/test", label: "Test", icon: ClipboardCheck, fullOnly: true },
   { href: "/one-one", label: "1:1 Aligned", icon: CalendarCheck },
+  { href: "/sessions", label: "Sessions", icon: Calculator },
   { href: "/search", label: "Search", icon: Search, fullOnly: true },
   { href: "/dashboard", label: "Dashboard", icon: LayoutDashboard },
   { href: "/analytics", label: "Analytics", icon: BarChart3 },
@@ -66,6 +67,7 @@ const NAV: { href: string; label: string; icon: typeof Users; fullOnly?: boolean
 /** Interviewer logins: only what's theirs (their 1:1s, their candidates, their Zoom; Mail if allowed). */
 const INTERVIEWER_NAV: { href: string; label: string; icon: typeof Users; mailOnly?: boolean }[] = [
   { href: "/one-one", label: "My 1:1s", icon: CalendarCheck },
+  { href: "/sessions", label: "My sessions", icon: Calculator },
   { href: "/all", label: "My candidates", icon: UsersRound },
   { href: "/starred", label: "Starred", icon: Star },
   { href: "/mail", label: "Mail", icon: Mail, mailOnly: true },
