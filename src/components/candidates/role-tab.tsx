@@ -479,7 +479,7 @@ export function RoleTab({ role, viewer, tags, stages, interviewers, options, sta
 
       {/* Selection bar */}
       {selected.size > 0 && (
-        <div className="sticky top-[calc(3.5rem+env(safe-area-inset-top)+0.5rem)] z-30 flex flex-wrap items-center gap-x-4 gap-y-2 rounded-2xl border border-gold/40 bg-gold-soft/90 px-4 py-2.5 text-sm shadow-sm backdrop-blur-xl">
+        <div className="sticky top-[calc(3.5rem+env(safe-area-inset-top)+0.5rem)] lg:top-[calc(env(safe-area-inset-top)+0.875rem)] z-30 flex flex-wrap items-center gap-x-4 gap-y-2 rounded-2xl border border-gold/40 bg-gold-soft/90 px-4 py-2.5 text-sm shadow-sm backdrop-blur-xl">
           <span>
             <b>{selected.size.toLocaleString("en-IN")}</b> selected
           </span>

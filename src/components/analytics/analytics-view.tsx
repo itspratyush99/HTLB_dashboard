@@ -74,7 +74,7 @@ export function AnalyticsView({ interviewers, showOneOne = false }: { interviewe
   return (
     <div className="flex flex-col gap-6">
       {/* Filters: one row above everything */}
-      <div className="glass glass-strong z-20 flex flex-wrap items-end gap-3 rounded-2xl p-3 md:sticky md:top-[calc(3.5rem+env(safe-area-inset-top)+0.5rem)]">
+      <div className="glass glass-strong z-20 flex flex-wrap items-end gap-3 rounded-2xl p-3 md:sticky md:top-[calc(3.5rem+env(safe-area-inset-top)+0.5rem)] lg:top-[calc(env(safe-area-inset-top)+0.875rem)]">
         <div className="flex flex-col gap-1 text-xs font-medium">
           Role
           <div className="inline-flex rounded-full bg-black/[0.05] p-0.5">

@@ -290,7 +290,7 @@ export function MailComposer({ candidate, initialDraft, hasSavedDraft, log, me, 
         </div>
 
         {/* ------------------------------------------------ preview */}
-        <div className="lg:sticky lg:top-20 lg:self-start">
+        <div className="lg:sticky lg:top-6 lg:self-start">
           <div className="glass flex flex-col gap-3 rounded-3xl p-3 sm:p-4">
             <div className="flex flex-wrap items-center gap-2">
               <Segmented<"email" | "loi">
