@@ -1,7 +1,7 @@
 /**
  * Every update of the HTLB Candidate Tracker is named after a flower, in alphabetical order
  * (the way Android used sweets: Lollipop, KitKat…). Add the next release at the top.
- * Next names: Xeranthemum, Yarrow, Zinnia…
+ * After Zinnia the alphabet starts again with Indian flowers. Next names: Bakul, Champa, Dahlia…
  */
 export interface Release {
   name: string;
@@ -10,6 +10,34 @@ export interface Release {
 }
 
 export const RELEASES: Release[] = [
+  {
+    name: "Amaltas",
+    date: "2026-12-27",
+    highlights: [
+      "New left sidebar: just icons, and the names open when you hover over it (no more crowded top bar)",
+      "Seasonal look that changes by itself through the year: New Year now, then Sankranti, Republic Day, Holi, Eid, Independence Day, Ganesh Chaturthi, Navratri, Diwali, Christmas… and winter, spring, summer, monsoon and autumn in between",
+      "Switch it off or on from your profile menu (\"New Year theme\")",
+    ],
+  },
+  {
+    name: "Zinnia",
+    date: "2026-12-26",
+    highlights: [
+      "Sessions tab: how many 1:1s each interviewer took between any two dates: aligned, taken, selected, rejected, no-show, not marked, moved away, LOI",
+      "Click any number to see the people and their full 1:1 path (e.g. Parul No-show → Gurleen Selected → LOI)",
+      "Every move of a 1:1 is now kept, so a No-show that was rescheduled still counts for the first interviewer",
+    ],
+  },
+  {
+    name: "Yarrow",
+    date: "2026-12-25",
+    highlights: ["Schedule 1:1s for many people at once: select them, pick the interviewer, everyone gets their next free time and the WhatsApp"],
+  },
+  {
+    name: "Xeranthemum",
+    date: "2026-12-24",
+    highlights: ["Admins can schedule a 1:1 for anyone in any stage, with any interviewer, at a free time they pick"],
+  },
   {
     name: "Wisteria",
     date: "2026-12-23",

@@ -200,24 +200,65 @@
 /* Email / LOI previews show exactly what the candidate gets: always light. */
 .dark .keep-light { color-scheme: light; }
 
-/* ---------------------------------------------------------------- Christmas theme (optional, see christmas.tsx) */
-.xmas-flake {
+/* ---------------------------------------------------------------- Seasonal look (optional, see season.tsx) */
+.season-fall {
   position: absolute;
-  top: -12px;
-  border-radius: 9999px;
-  background: #b9c7d8; /* soft blue-grey: visible on the cream background */
-  box-shadow: 0 0 2px rgba(255, 255, 255, 0.9);
-  animation-name: xmas-fall;
+  top: -24px;
+  animation-name: season-fall;
   animation-timing-function: linear;
   animation-iteration-count: infinite;
   will-change: transform;
 }
-.dark .xmas-flake { background: #f1f5f9; box-shadow: 0 0 4px rgba(255, 255, 255, 0.6); }
-@keyframes xmas-fall {
+.season-spin { animation-name: season-fall-spin; }
+@keyframes season-fall {
   from { transform: translate3d(0, 0, 0); }
-  to { transform: translate3d(var(--drift, 0px), 105vh, 0); }
+  to { transform: translate3d(var(--drift, 0px), 106vh, 0); }
 }
-.xmas-lights::before {
+@keyframes season-fall-spin {
+  from { transform: translate3d(0, 0, 0) rotate(0deg); }
+  to { transform: translate3d(var(--drift, 0px), 106vh, 0) rotate(var(--spin, 360deg)); }
+}
+.season-snow {
+  border-radius: 9999px;
+  background: #b9c7d8; /* soft blue-grey: visible on the cream background */
+  box-shadow: 0 0 2px rgba(255, 255, 255, 0.9);
+}
+.dark .season-snow { background: #f1f5f9; box-shadow: 0 0 4px rgba(255, 255, 255, 0.6); }
+.season-rain {
+  width: 1px;
+  background: linear-gradient(to bottom, transparent, rgba(96, 165, 250, 0.55));
+}
+.season-rise {
+  position: absolute;
+  top: 100%;
+  animation: season-rise linear infinite;
+  will-change: transform;
+}
+@keyframes season-rise {
+  from { transform: translate3d(0, 0, 0); }
+  to { transform: translate3d(var(--drift, 0px), -115vh, 0); }
+}
+.season-twinkle {
+  position: absolute;
+  line-height: 1;
+  opacity: 0;
+  animation: season-twinkle ease-in-out infinite;
+}
+@keyframes season-twinkle {
+  0%, 100% { opacity: 0; transform: scale(0.6); }
+  50% { opacity: 0.75; transform: scale(1); }
+}
+.season-kite {
+  position: absolute;
+  left: -40px !important;
+  animation: season-kite linear infinite;
+}
+@keyframes season-kite {
+  0% { transform: translate3d(0, 0, 0) rotate(-8deg); }
+  50% { transform: translate3d(55vw, -6vh, 0) rotate(8deg); }
+  100% { transform: translate3d(110vw, 2vh, 0) rotate(-8deg); }
+}
+.season-lights::before {
   content: "";
   position: absolute;
   left: 0;
@@ -226,22 +267,23 @@
   height: 1px;
   background: rgba(31, 77, 54, 0.35); /* the wire */
 }
-.xmas-bulb {
+.season-bulb {
   position: relative;
+  margin-top: 2px;
   width: 5px;
   height: 8px;
   border-radius: 50% 50% 50% 50% / 60% 60% 40% 40%;
   box-shadow: 0 0 6px 1px currentColor;
-  animation: xmas-twinkle 2.6s ease-in-out infinite;
+  animation: season-bulb 2.6s ease-in-out infinite;
 }
-@keyframes xmas-twinkle {
+@keyframes season-bulb {
   0%, 100% { opacity: 1; }
   50% { opacity: 0.35; box-shadow: none; }
 }
 @media (prefers-reduced-motion: reduce) {
-  .xmas-snow { display: none; }
-  .xmas-bulb { animation: none; }
+  .season-bits { display: none; }
+  .season-bulb { animation: none; }
 }
 @media print {
-  .xmas-snow, .xmas-lights { display: none; }
+  .season-bits, .season-lights { display: none; }
 }

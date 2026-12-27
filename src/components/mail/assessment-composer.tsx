@@ -125,7 +125,7 @@ export function AssessmentComposer({ candidate, initial, log, testAddresses }: {
           </section>
         </div>
 
-        <div className="glass flex flex-col gap-3 rounded-3xl p-3 sm:p-4 lg:sticky lg:top-20 lg:self-start">
+        <div className="glass flex flex-col gap-3 rounded-3xl p-3 sm:p-4 lg:sticky lg:top-6 lg:self-start">
           <div className="flex items-center gap-2 text-xs">
             <span className="min-w-0 flex-1 truncate"><span className="text-muted-foreground">Subject:</span> <b>{preview?.subject}</b></span>
             <Button size="sm" variant={view === "desktop" ? "secondary" : "ghost"} onClick={() => setView("desktop")} aria-label="Desktop width"><Monitor /></Button>

@@ -121,7 +121,7 @@ export function MailList({ rows, stage, senderName }: { rows: MailRow[]; stage: 
       </div>
 
       {selected.size > 0 && (
-        <div className="sticky top-[calc(3.5rem+env(safe-area-inset-top)+0.5rem)] z-30 flex flex-wrap items-center gap-3 rounded-2xl border border-gold/40 bg-gold-soft/90 px-4 py-2.5 text-sm shadow-sm backdrop-blur-xl">
+        <div className="sticky top-[calc(3.5rem+env(safe-area-inset-top)+0.5rem)] lg:top-[calc(env(safe-area-inset-top)+0.875rem)] z-30 flex flex-wrap items-center gap-3 rounded-2xl border border-gold/40 bg-gold-soft/90 px-4 py-2.5 text-sm shadow-sm backdrop-blur-xl">
           <span><b>{selected.size}</b> selected</span>
           <button className="text-muted-foreground hover:text-foreground hover:underline" onClick={() => setSelected(new Set())}>Clear selection</button>
           <Button
