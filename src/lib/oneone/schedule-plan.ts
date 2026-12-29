@@ -32,3 +32,27 @@ export function assignTimes(free: string[], count: number, minutes: number, from
   return out;
 }
 
+
+/**
+ * Bulk window: who gets which time. People with a time picked by hand keep it; everyone else takes the
+ * next free start from `startFrom` on, back to back, never overlapping a hand-picked time.
+ */
+export function planTimes(
+  free: string[],
+  ids: string[],
+  minutes: number,
+  startFrom: string | null,
+  picked: Record<string, string> = {},
+): Record<string, string | null> {
+  const len = minutes * 60_000;
+  const taken = Object.values(picked).map((t) => Date.parse(t));
+  const clashes = (ms: number) => taken.some((p) => ms < p + len && p < ms + len);
+  const from = startFrom ? Date.parse(startFrom) : -Infinity;
+  const pool = free.filter((t) => Date.parse(t) >= from && !clashes(Date.parse(t)));
+  const rest = ids.filter((id) => !picked[id]);
+  const auto = assignTimes(pool, rest.length, minutes);
+  const out: Record<string, string | null> = {};
+  let i = 0;
+  for (const id of ids) out[id] = picked[id] ?? auto[i++] ?? null;
+  return out;
+}

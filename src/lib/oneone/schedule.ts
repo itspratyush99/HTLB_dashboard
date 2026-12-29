@@ -10,7 +10,7 @@ import type { Role } from "@/lib/naukri/types";
 import { istDate } from "./plan";
 import { insertSessions } from "./session-db";
 import type { WhatsAppKind } from "./settings";
-import { assignTimes, messageFor, type Prior } from "./schedule-plan";
+import { messageFor, type Prior } from "./schedule-plan";
 import { busyFromSessions, inHouseAvailability } from "./slots";
 import { sendWaiting, type SyncContext, type SyncSummary } from "./sync";
 import { createMeeting, deleteMeeting, toCreds } from "./zoom";
@@ -48,7 +48,7 @@ const istWhen = (iso: string) => new Intl.DateTimeFormat("en-IN", { timeZone: "A
 export type PlanItem = { id: string; name: string; role: string | null; start: string | null; kind: WhatsAppKind | null; skip: string | null };
 
 /** Bulk: who gets which of the interviewer's free times (nothing is booked here). */
-export async function planBulk(ctx: SyncContext, a: { ids: string[]; interviewerId: number; fromDay?: string | null }): Promise<PlanItem[]> {
+export async function planBulk(ctx: SyncContext, a: { ids: string[]; interviewerId: number }): Promise<{ items: PlanItem[]; free: string[]; minutes: number }> {
   const ids = [...new Set(a.ids)].slice(0, 200);
   const { data: cands } = await ctx.db.from("candidates").select("id, name, role, primary_phone, alternate_phone").in("id", ids);
   const { data: sess } = await ctx.db
@@ -74,16 +74,11 @@ export async function planBulk(ctx: SyncContext, a: { ids: string[]; interviewer
     return { id: c.id, name: c.name, role: c.role, start: null, kind: skip ? null : messageFor(prior).kind, skip };
   });
 
-  const want = items.filter((i) => !i.skip);
-  if (want.length) {
-    const days = Math.min(45, 14 + Math.ceil(want.length / 10) * 2);
-    const times = assignTimes(await freeTimesFor(ctx, a.interviewerId, days), want.length, MINUTES, a.fromDay);
-    want.forEach((it, i) => {
-      if (times[i]) it.start = times[i];
-      else it.skip = `No free time left in the next ${days} days`;
-    });
-  }
-  return items;
+  // All of the interviewer's free starts; the window picks the day and times (planTimes).
+  const want = items.filter((i) => !i.skip).length;
+  const days = Math.min(45, 21 + Math.ceil(want / 10) * 2);
+  const free = want ? await freeTimesFor(ctx, a.interviewerId, days) : [];
+  return { items, free, minutes: MINUTES };
 }
 
 export type ScheduleResult =
