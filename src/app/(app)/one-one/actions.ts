@@ -410,23 +410,22 @@ export async function scheduleOneOneNow(input: { candidateId: string; interviewe
 }
 
 /** Bulk Schedule 1:1s (admins): the plan for the selected people with one interviewer. Books nothing. */
-export async function bulkSchedulePlan(input: { ids: string[]; interviewerId?: number | null; fromDay?: string | null }): Promise<
-  { ok: true; team: { id: number; name: string }[]; interviewerId: number | null; items: PlanItem[] } | Fail
+export async function bulkSchedulePlan(input: { ids: string[]; interviewerId?: number | null }): Promise<
+  { ok: true; team: { id: number; name: string }[]; interviewerId: number | null; items: PlanItem[]; free: string[]; minutes: number } | Fail
 > {
   const me = await getCurrentProfile();
   if (!me?.is_admin) return { ok: false, error: "Only admins can schedule 1:1s by hand." };
   const ids = (input.ids ?? []).filter((id) => UUID.test(id));
   if (!ids.length) return { ok: false, error: "Select people first." };
   if (ids.length > 200) return { ok: false, error: "Up to 200 people at a time." };
-  if (input.fromDay && !/^\d{4}-\d{2}-\d{2}$/.test(input.fromDay)) return { ok: false, error: "Invalid day." };
   const db = serviceClient();
   if (!db) return { ok: false, error: "SUPABASE_SERVICE_ROLE_KEY is missing in Vercel." };
   const ctx = await loadContext(db);
   const team = ctx.interviewers.filter((i) => i.is_active && ctx.zoom.has(i.id)).map((i) => ({ id: i.id, name: i.name }));
   const pick = team.find((t) => t.id === input.interviewerId)?.id ?? team[0]?.id ?? null;
-  if (pick === null) return { ok: true, team, interviewerId: null, items: [] };
+  if (pick === null) return { ok: true, team, interviewerId: null, items: [], free: [], minutes: 10 };
   try {
-    return { ok: true, team, interviewerId: pick, items: await planBulk(ctx, { ids, interviewerId: pick, fromDay: input.fromDay ?? null }) };
+    return { ok: true, team, interviewerId: pick, ...(await planBulk(ctx, { ids, interviewerId: pick })) };
   } catch (e) {
     return { ok: false, error: e instanceof Error ? e.message : String(e) };
   }
