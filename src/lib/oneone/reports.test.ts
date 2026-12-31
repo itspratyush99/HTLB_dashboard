@@ -11,11 +11,10 @@ describe("reports", () => {
     // 31 Dec 19:00 UTC is already 1 Jan in India
     expect(monthBounds(new Date("2026-12-31T19:00:00Z")).first).toBe("2027-01-01");
   });
-  it("11 template values in order, with rates", () => {
+  it("10 template values in order, with rates", () => {
     const c = { aligned: 20, taken: 8, selected: 6, rejected: 2, noShow: 10, notMarked: 2, upcoming: 0, movedAway: 0, loi: 3, loiSent: 4 };
     expect(reportParams("Parul (Daily)", "Thu, 31 Dec", c, 312, 500)).toEqual([
-      "Parul (Daily)",
-      "Thu, 31 Dec",
+      "Parul (Daily) · Thu, 31 Dec",
       "20",
       "8",
       "6",

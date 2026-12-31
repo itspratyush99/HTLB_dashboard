@@ -80,11 +80,10 @@ export async function computePulse(db: SupabaseClient, now: Date, only: number |
 // ---- WhatsApp reports --------------------------------------------------------------------------
 const pct = (a: number, b: number) => (b ? `${Math.round((a / b) * 100)}%` : "–");
 
-/** The template's 11 values, in order (see REPORT_TEMPLATE in the setup guide). */
+/** The template's 10 values, in order (htlb_session_report: title · period, then the numbers). */
 export function reportParams(title: string, period: string, c: CalcRow["counts"], monthTaken: number, target: number): string[] {
   return [
-    title,
-    period,
+    `${title} · ${period}`,
     String(c.aligned),
     String(c.taken),
     String(c.selected),
