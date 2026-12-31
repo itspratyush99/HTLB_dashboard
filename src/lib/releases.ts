@@ -1,7 +1,7 @@
 /**
  * Every update of the HTLB Candidate Tracker is named after a flower, in alphabetical order
  * (the way Android used sweets: Lollipop, KitKat…). Add the next release at the top.
- * After Zinnia the alphabet starts again with Indian flowers. Next names: Bakul, Champa, Dahlia…
+ * After Zinnia the alphabet starts again with Indian flowers. Next names: Champa, Dahlia, Gulmohar…
  */
 export interface Release {
   name: string;
@@ -10,6 +10,16 @@ export interface Release {
 }
 
 export const RELEASES: Release[] = [
+  {
+    name: "Bakul",
+    date: "2026-12-31",
+    highlights: [
+      "Mark past 1:1s in bulk: \"Mark them now\" on the 1:1 tab and Sessions tab, with \"Fill from current stage\" to pre-pick the likely result",
+      "Live cards per interviewer: today's aligned, taken, no-show, LOI sent… and this month against the 500 target",
+      "Daily (9 PM) and weekly (Sunday 9 PM) WhatsApp reports to the admin numbers, set up at the bottom of the Sessions tab",
+      "Sessions tab: new \"LOI sent\" column (LOIs sent in the dates, whenever the 1:1 was)",
+    ],
+  },
   {
     name: "Amaltas",
     date: "2026-12-27",

@@ -10,11 +10,13 @@
  *   Moved away   booked with them, moved to someone else before it happened (not in Aligned)
  *   LOI          people they marked Selected who are now at LOI Sent or later (credit goes to the
  *                person's latest Selected session)
+ *   LOI sent     people moved to LOI Sent in the dates, credited to their interviewer at that moment
+ *                (whenever their 1:1 was; no interviewer → the "No interviewer" row)
  */
 
 export type Outcome = "selected" | "rejected" | "no_show" | null;
-export type Metric = "aligned" | "taken" | "selected" | "rejected" | "noShow" | "notMarked" | "upcoming" | "movedAway" | "loi";
-export const METRICS: Metric[] = ["aligned", "taken", "selected", "rejected", "noShow", "notMarked", "upcoming", "movedAway", "loi"];
+export type Metric = "aligned" | "taken" | "selected" | "rejected" | "noShow" | "notMarked" | "upcoming" | "movedAway" | "loi" | "loiSent";
+export const METRICS: Metric[] = ["aligned", "taken", "selected", "rejected", "noShow", "notMarked", "upcoming", "movedAway", "loi", "loiSent"];
 
 export interface CalcSession {
   id: string;
@@ -42,7 +44,7 @@ export interface Entry {
   session_id: string | null;
   interviewer_id: number | null;
   at: string;
-  result: "selected" | "rejected" | "no_show" | "not_marked" | "upcoming" | "moved";
+  result: "selected" | "rejected" | "no_show" | "not_marked" | "upcoming" | "moved" | "loi_sent";
   recovered?: boolean;
 }
 
@@ -53,7 +55,7 @@ export interface CalcRow {
   loiPct: number | null; // LOI ÷ selected
 }
 
-const zero = (): Record<Metric, number> => ({ aligned: 0, taken: 0, selected: 0, rejected: 0, noShow: 0, notMarked: 0, upcoming: 0, movedAway: 0, loi: 0 });
+const zero = (): Record<Metric, number> => ({ aligned: 0, taken: 0, selected: 0, rejected: 0, noShow: 0, notMarked: 0, upcoming: 0, movedAway: 0, loi: 0, loiSent: 0 });
 const IST_DAY = new Intl.DateTimeFormat("en-CA", { timeZone: "Asia/Kolkata", year: "numeric", month: "2-digit", day: "2-digit" });
 export const istDay = (iso: string) => IST_DAY.format(new Date(iso));
 
@@ -62,6 +64,7 @@ export function calcSessions(
   moves: CalcMove[],
   hasLoi: (candidateId: string) => boolean,
   now = Date.now(),
+  loiEvents: { candidate_id: string; interviewer_id: number | null; at: string }[] = [],
 ): { rows: CalcRow[]; total: CalcRow; cells: Record<string, Entry[]>; daily: { day: string; byInterviewer: Record<string, number> }[] } {
   const rows = new Map<number | null, CalcRow>();
   const cells: Record<string, Entry[]> = {};
@@ -121,6 +124,10 @@ export function calcSessions(
   }
 
   for (const [cid, e] of latestSelected) if (hasLoi(cid)) add(e.interviewer_id, "loi", e);
+  // 3. LOIs sent in the dates (one per person: their first move to LOI in the range).
+  const firstLoi = new Map<string, { candidate_id: string; interviewer_id: number | null; at: string }>();
+  for (const l of loiEvents) if (!firstLoi.has(l.candidate_id) || l.at < firstLoi.get(l.candidate_id)!.at) firstLoi.set(l.candidate_id, l);
+  for (const l of firstLoi.values()) add(l.interviewer_id, "loiSent", { candidate_id: l.candidate_id, session_id: null, interviewer_id: l.interviewer_id, at: l.at, result: "loi_sent" });
 
   const total: CalcRow = { id: null, counts: zero(), showUpPct: null, loiPct: null };
   const finish = (r: CalcRow) => {

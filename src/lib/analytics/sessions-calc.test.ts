@@ -68,4 +68,15 @@ describe("calcSessions", () => {
     expect(r.rows.find((x) => x.id === PARUL)!.showUpPct).toBe(0.5);
     expect(r.daily.map((d) => d.day)).toEqual(["2026-12-20", "2026-12-21", "2026-12-22", "2026-12-28"]);
   });
+
+  it("LOI sent counts each person once, for their interviewer when it happened", () => {
+    const r = calcSessions([], [], () => false, NOW, [
+      { candidate_id: "c1", interviewer_id: PARUL, at: "2026-12-20T10:00:00Z" },
+      { candidate_id: "c1", interviewer_id: PARUL, at: "2026-12-21T10:00:00Z" },
+      { candidate_id: "c2", interviewer_id: null, at: "2026-12-21T10:00:00Z" },
+    ]);
+    expect(r.rows.find((x) => x.id === PARUL)!.counts.loiSent).toBe(1);
+    expect(r.rows.find((x) => x.id === null)!.counts.loiSent).toBe(1);
+    expect(r.total.counts.loiSent).toBe(2);
+  });
 });
