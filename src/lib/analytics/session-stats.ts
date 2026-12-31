@@ -106,8 +106,9 @@ export async function loadStats(
     currentIv.set(c.id, c.interviewer_id);
     if (st && stageKind(st.name, st.position, loiPos) === "loi") loi.add(c.id);
   }
-  // An LOI logged without an interviewer: use the person's interviewer now, if they have one.
-  loiEvents = loiEvents.map((l) => (l.interviewer_id == null ? { ...l, interviewer_id: currentIv.get(l.candidate_id) ?? null } : l));
+  // An LOI logged without an interviewer stays under "No interviewer": the person's interviewer today
+  // may be someone they only met later (e.g. LOI on 17 Dec, rebooked to Gurleen after).
+  void currentIv;
 
   const r = calcSessions(sessions, moves, (id) => loi.has(id), Date.now(), loiEvents);
   let { rows, total, cells } = r;
