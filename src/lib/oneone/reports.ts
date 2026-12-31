@@ -126,11 +126,11 @@ export async function sendReport(db: SupabaseClient, kind: "daily" | "weekly", n
     if (r.id === null) continue; // "No interviewer" shows only in the total
     if (!r.counts.aligned && !r.counts.loiSent && !r.counts.taken) continue;
     const name = st.interviewers.find((i) => i.id === r.id)?.name ?? `#${r.id}`;
-    messages.push(reportParams(`${name} · ${kind === "daily" ? "Daily" : "Weekly"} 1:1 report`, period, r.counts, monthTaken(r.id), settings.target));
+    messages.push(reportParams(`${name} (${kind === "daily" ? "Daily" : "Weekly"})`, period, r.counts, monthTaken(r.id), settings.target));
   }
   const ivCount = Math.max(1, month.interviewers.filter((i) => i.is_active).length);
   messages.push(
-    reportParams(`Team total · ${kind === "daily" ? "Daily" : "Weekly"} 1:1 report`, period, st.total.counts, month.total.counts.taken, settings.target * ivCount),
+    reportParams(`Team total (${kind === "daily" ? "Daily" : "Weekly"})`, period, st.total.counts, month.total.counts.taken, settings.target * ivCount),
   );
 
   for (const n of numbers)

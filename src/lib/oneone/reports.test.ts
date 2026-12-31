@@ -13,8 +13,8 @@ describe("reports", () => {
   });
   it("11 template values in order, with rates", () => {
     const c = { aligned: 20, taken: 8, selected: 6, rejected: 2, noShow: 10, notMarked: 2, upcoming: 0, movedAway: 0, loi: 3, loiSent: 4 };
-    expect(reportParams("Parul · Daily 1:1 report", "Thu, 31 Dec", c, 312, 500)).toEqual([
-      "Parul · Daily 1:1 report",
+    expect(reportParams("Parul (Daily)", "Thu, 31 Dec", c, 312, 500)).toEqual([
+      "Parul (Daily)",
       "Thu, 31 Dec",
       "20",
       "8",
