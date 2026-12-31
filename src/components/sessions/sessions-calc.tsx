@@ -6,6 +6,9 @@ import { CartesianGrid, Legend, Line, LineChart, ResponsiveContainer, Tooltip, X
 import { getSessionStats, type Person, type Step } from "@/app/(app)/sessions/actions";
 import { type CalcRow, type Entry, type Metric } from "@/lib/analytics/sessions-calc";
 import { Button } from "@/components/ui/button";
+import { MarkUnmarkedDialog } from "@/components/sessions/mark-unmarked-dialog";
+import { PulseCards } from "@/components/sessions/pulse-cards";
+import { ReportSettingsCard } from "@/components/sessions/report-settings";
 import { cn } from "@/lib/utils";
 
 type Data = Extract<Awaited<ReturnType<typeof getSessionStats>>, { ok: true }>;
@@ -19,9 +22,10 @@ const COLS: { key: Metric; label: string; help: string }[] = [
   { key: "notMarked", label: "Not marked", help: "Time has passed, no button pressed yet" },
   { key: "upcoming", label: "Upcoming", help: "Still to happen" },
   { key: "movedAway", label: "Moved away", help: "Booked with them, moved to someone else before it happened (not in Aligned)" },
-  { key: "loi", label: "LOI", help: "People they marked Selected who are now at LOI Sent or later" },
+  { key: "loi", label: "LOI", help: "People they marked Selected (1:1 in these dates) who are now at LOI Sent or later" },
+  { key: "loiSent", label: "LOI sent", help: "People moved to LOI Sent in these dates, whenever their 1:1 was, credited to their interviewer then" },
 ];
-const RESULT: Record<Entry["result"], string> = { selected: "Selected", rejected: "Rejected", no_show: "No-show", not_marked: "Not marked", upcoming: "Upcoming", moved: "Moved away" };
+const RESULT: Record<Entry["result"], string> = { selected: "Selected", rejected: "Rejected", no_show: "No-show", not_marked: "Not marked", upcoming: "Upcoming", moved: "Moved away", loi_sent: "LOI sent" };
 const STEP_COLOR: Record<Step["label"], string> = {
   Selected: "text-emerald-700",
   Rejected: "text-red-700",
@@ -74,6 +78,8 @@ export function SessionsCalc() {
   const [error, setError] = useState<string | null>(null);
   const [loading, setLoading] = useState(true);
   const [cell, setCell] = useState<{ iv: number | null | "all"; metric: Metric } | null>(null);
+  const [marking, setMarking] = useState(false);
+  const [reload, setReload] = useState(0);
 
   useEffect(() => {
     if (!from || !to || from > to) return;
@@ -90,7 +96,7 @@ export function SessionsCalc() {
     return () => {
       live = false;
     };
-  }, [from, to, role]);
+  }, [from, to, role, reload]);
 
   const ivName = (id: number | null | undefined) => (id == null ? "No interviewer" : (data?.interviewers.find((i) => i.id === id)?.name ?? `#${id}`));
   const ivColor = (id: number | null) => data?.interviewers.find((i) => i.id === id)?.color ?? "#94a3b8";
@@ -134,6 +140,8 @@ export function SessionsCalc() {
           Gurleen is one No-show for Parul and one session for Gurleen. Click any number to see the people.
         </p>
       </div>
+
+      <PulseCards />
 
       {/* Controls */}
       <div className="glass flex flex-wrap items-end gap-3 rounded-3xl p-4">
@@ -181,15 +189,19 @@ export function SessionsCalc() {
       {error && <p className="rounded-2xl bg-red-50 p-3 text-sm text-red-800">{error}</p>}
 
       {data && notMarked > 0 && (
-        <button
-          type="button"
-          onClick={() => setCell({ iv: "all", metric: "notMarked" })}
-          className="rounded-2xl border border-amber-200 bg-amber-50 p-3 text-left text-sm text-amber-900 hover:bg-amber-100"
-        >
-          <b>{notMarked}</b> past session{notMarked === 1 ? " is" : "s are"} not marked yet. Mark them Selected / Rejected / No-show on the 1:1 tab so these numbers are right.{" "}
-          <span className="underline">See who</span>
-        </button>
+        <div className="flex flex-wrap items-center gap-3 rounded-2xl border border-amber-200 bg-amber-50 p-3 text-sm text-amber-900">
+          <span className="flex-1">
+            <b>{notMarked}</b> past session{notMarked === 1 ? " is" : "s are"} not marked yet in these dates, so these numbers aren&apos;t complete.{" "}
+            <button type="button" className="underline" onClick={() => setCell({ iv: "all", metric: "notMarked" })}>
+              See who
+            </button>
+          </span>
+          <Button size="sm" onClick={() => setMarking(true)}>
+            Mark them now
+          </Button>
+        </div>
       )}
+      <MarkUnmarkedDialog open={marking} onClose={() => setMarking(false)} onDone={() => setReload((n) => n + 1)} />
       {data && !data.movesLogged && (
         <p className="rounded-2xl bg-amber-50 p-3 text-sm text-amber-900">Run 0027_session_moves.sql in Supabase so No-shows that were rescheduled to someone else are counted too.</p>
       )}
@@ -348,6 +360,7 @@ export function SessionsCalc() {
           </div>
         </section>
       )}
+      <ReportSettingsCard />
     </div>
   );
 }
